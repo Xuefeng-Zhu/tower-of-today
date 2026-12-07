@@ -2,6 +2,8 @@
 
 One Reddit post holds one community tower for one UTC day. Start the crane and drop your block when the pointer reaches the green bracket. Every signed-in builder gets one ranked drop. A drop that misses, slips, or topples part of the tower still counts toward your streak. Anyone can tour the surviving tower and read the build log.
 
+Starting December 8, 2026 UTC, each tower deals pieces from a daily set of two or three shapes. Look for the shape names on the post and your receipt. Monday starts with steady pieces, and the sets get trickier toward Sunday. Select **Warm-up** to try pieces from that day's set on a fresh foundation without spending your ranked drop.
+
 Select **Post to comments** on your receipt to share your score and streak without revealing the drop position or whose blocks fell. If Reddit declines permission or fails to post, the game copies the receipt or selects the text for manual copying. The speaker button remembers your preference in the browser, and the game respects reduced motion.
 
 ## Architecture

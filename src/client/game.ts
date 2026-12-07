@@ -1,6 +1,7 @@
 import {canRunAsUser, navigateTo, showLoginPrompt} from '@devvit/web/client'
 import {
   type Activity,
+  dailyShapesLine,
   dayStart,
   type Played,
   type Result,
@@ -120,7 +121,8 @@ function homePhase() {
 }
 
 function startPractice(next: 'start' | 'play') {
-  practice = {swing: practiceSwing(), stack: practiceBase}
+  if (!today) return
+  practice = {swing: practiceSwing(today.date), stack: practiceBase}
   game.dataset.mode = 'practice'
   warmUpButton.textContent = 'Back to tower'
   stage.removeAttribute('aria-description')
@@ -293,10 +295,9 @@ function showPiece(block: Piece) {
   const path = shape.vertices.map(
     ([x, y]) => `${(x + 0.5) * 100}% ${(1 - y) * 100}%`,
   )
-  $('piece-icon').style.setProperty(
-    '--piece-path',
-    `polygon(${path.join(', ')})`,
-  )
+  const icon = $('piece-icon')
+  icon.dataset.shape = block.shape
+  icon.style.setProperty('--piece-path', `polygon(${path.join(', ')})`)
 }
 
 function updateHud(community = today?.community) {
@@ -397,6 +398,9 @@ function showResult(moveFocus = true) {
   $('result-label').textContent =
     precision?.grade === 'MISS' ? title : 'Your daily drop'
   showOffset($('precision'), precision)
+  const shapes = $('receipt-shapes')
+  shapes.textContent = dailyShapesLine(today.date)
+  shapes.hidden = !shapes.textContent
   $('score').textContent = score
   $('score').setAttribute('aria-label', `Height change: ${score}`)
   const fallen = result.fallen.map(row => `@${row.owner}`)

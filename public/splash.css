@@ -67,6 +67,10 @@ body.splash {
   line-height: 1.2;
 }
 
+.splash-shapes {
+  max-width: none;
+}
+
 .splash-yard {
   place-self: stretch;
   width: 100%;
@@ -99,5 +103,21 @@ body.splash {
   }
   .splash .action {
     min-height: 44px;
+  }
+}
+
+@media (max-width: 380px) and (max-height: 190px) {
+  .splash-card {
+    grid-template-columns: minmax(0, 1fr) minmax(82px, 29%);
+    row-gap: 6px;
+  }
+  .splash h1 {
+    font-size: clamp(25px, 7.5vw, 36px);
+  }
+  .splash-stats {
+    margin-top: 4px;
+  }
+  .splash-note {
+    font-size: 10px;
   }
 }

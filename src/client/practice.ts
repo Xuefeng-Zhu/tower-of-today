@@ -11,8 +11,8 @@ import {
 const foundation: readonly Block[] = generateFoundation('warm-up')
 export const practiceBase = {tower: foundation, height: towerHeight(foundation)}
 
-export function practiceSwing(random = Math.random) {
-  const block = {...randomPiece(random), id: 'warm-up', owner: 'Warm-up'}
+export function practiceSwing(date: string, random = Math.random) {
+  const block = {...randomPiece(date, random), id: 'warm-up', owner: 'Warm-up'}
   return {block, target: landingWindow(foundation, block)}
 }
 

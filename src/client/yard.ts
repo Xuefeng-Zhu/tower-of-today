@@ -745,6 +745,7 @@ export function createYard(canvas: HTMLCanvasElement) {
       crane(ctx, width, rail, trolley)
       if (block && !drop) {
         const top = cargoY - block.height * cargoScale
+        const halfSling = Math.min(12, (block.width * sx) / 2)
         const hint =
           phase === 'start' && !reduced ? 0.5 + 0.5 * Math.sin(clock / 230) : 0
         if (aiming && swing)
@@ -761,9 +762,9 @@ export function createYard(canvas: HTMLCanvasElement) {
         line(
           ctx,
           [
-            [hook - 12, top + 1],
+            [hook - halfSling, top + 1],
             [hook, top - 8],
-            [hook + 12, top + 1],
+            [hook + halfSling, top + 1],
           ],
           '#f4d8ba',
           1.5,

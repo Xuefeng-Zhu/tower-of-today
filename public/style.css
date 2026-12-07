@@ -495,6 +495,11 @@ h1 span {
   content: '';
 }
 
+.piece-icon[data-shape='sliver']::after {
+  width: 12px;
+  height: 19px;
+}
+
 .label {
   margin: 0 0 3px;
   color: var(--muted);
@@ -639,12 +644,17 @@ h1 span {
   color: #75410c;
 }
 
-.precision {
+.precision,
+.receipt-shapes {
   margin: 4px 0 0;
   color: var(--muted);
   font-size: 13px;
   font-weight: 720;
   line-height: 1.2;
+}
+
+.receipt-shapes {
+  font-size: 12px;
 }
 
 .score {

@@ -7,6 +7,7 @@ import type {
   Outcome,
   Piece,
 } from './tower.ts'
+import {dailyShapeSet, SHAPES} from './tower.ts'
 
 export const DAY_MS = 86_400_000
 
@@ -74,13 +75,22 @@ export type DropResponse =
 export type NextTower = {url: string | null}
 export type ShareResponse = {status: 'posted' | 'copy'}
 
+export function dailyShapesLine(date: string): string {
+  const shapes = dailyShapeSet(date)
+  return shapes
+    ? `Daily shapes · ${shapes.map(id => SHAPES[id].name).join(' · ')}`
+    : ''
+}
+
 export function resultShareText(date: string, result: Result): string {
   // Keep the receipt free of drop positions, fallen builders and tower details.
   const symbol = result.delta > 0 ? '▲' : result.delta < 0 ? '▼' : '◇'
   const sign = result.delta > 0 ? '+' : result.delta < 0 ? '−' : ''
   const score = (Math.abs(result.delta) / 10).toFixed(1)
   const grade = result.precision ? ` · ${result.precision.grade}` : ''
-  return `Daily Tower · ${date}\n${symbol} ${sign}${score} m${grade} · ${result.streak}-day streak`
+  const shapes = dailyShapesLine(date)
+  const summary = `Daily Tower · ${date}\n${symbol} ${sign}${score} m${grade} · ${result.streak}-day streak`
+  return shapes ? `${summary}\n${shapes}` : summary
 }
 
 export const Endpoint = {

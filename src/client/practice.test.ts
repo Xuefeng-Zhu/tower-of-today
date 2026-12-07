@@ -1,11 +1,18 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {landingWindow, resolveDrop, towerHeight} from '../shared/tower.ts'
+import {
+  dailyShapeSet,
+  landingWindow,
+  resolveDrop,
+  towerHeight,
+} from '../shared/tower.ts'
 import {practiceBase, practiceDrop, practiceSwing} from './practice.ts'
 
+const v1Date = '2026-12-07'
+
 test('practice deals random pieces against a fresh two-block foundation', () => {
-  const first = practiceSwing(() => 0)
-  const last = practiceSwing(() => 0.99)
+  const first = practiceSwing(v1Date, () => 0)
+  const last = practiceSwing(v1Date, () => 0.99)
   assert.equal(first.block.shape, 'keystone')
   assert.equal(last.block.shape, 'notch')
   assert.equal(practiceBase.tower.length, 2)
@@ -15,14 +22,14 @@ test('practice deals random pieces against a fresh two-block foundation', () => 
   assert.equal(landed.stack.height, practiceBase.height + first.block.height)
   assert.equal(practiceBase.tower.length, 2)
   assert.deepEqual(
-    practiceSwing(() => 0),
+    practiceSwing(v1Date, () => 0),
     first,
   )
   assert.deepEqual(last.target, landingWindow(practiceBase.tower, last.block))
 })
 
 test('practice uses the shared bracket, grades, offsets and physics', () => {
-  const {block, target} = practiceSwing(() => 0)
+  const {block, target} = practiceSwing(v1Date, () => 0)
   assert.deepEqual(target, [-41, 39])
   const cases = [
     {x: -1, grade: 'PERFECT', offsetPercent: 0},
@@ -43,5 +50,22 @@ test('practice uses the shared bracket, grades, offsets and physics', () => {
       delta: height - practiceBase.height,
     })
     assert.deepEqual(drop.result.precision, {grade, offsetPercent})
+  }
+})
+
+test('Warm-up can deal every shape from the post’s daily set', () => {
+  const sunday = '2026-12-13'
+  const shapes = dailyShapeSet(sunday)
+  assert.ok(shapes)
+  assert.ok(shapes.includes('sliver'))
+  for (const [index, shape] of shapes.entries()) {
+    const {block, target} = practiceSwing(
+      sunday,
+      () => (index + 0.5) / shapes.length,
+    )
+    assert.equal(block.shape, shape)
+    assert.ok(target)
+    const x = Math.round((target[0] + target[1]) / 2)
+    assert.equal(practiceDrop(block, x).result.precision.grade, 'PERFECT')
   }
 })

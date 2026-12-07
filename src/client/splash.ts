@@ -1,5 +1,5 @@
 import {requestExpandedMode} from '@devvit/web/client'
-import {dayStart, type Preview} from '../shared/api.ts'
+import {dailyShapesLine, dayStart, type Preview} from '../shared/api.ts'
 import {getPreview} from './fetch.ts'
 import {drawPreview} from './yard.ts'
 
@@ -13,6 +13,7 @@ const button = element<HTMLButtonElement>('#start-btn')
 const label = element<HTMLElement>('#start-label')
 const date = element<HTMLTimeElement>('#splash-date')
 const stats = element<HTMLDListElement>('#splash-stats')
+const shapes = element<HTMLElement>('#splash-shapes')
 const note = element<HTMLElement>('#splash-note')
 const canvas = element<HTMLCanvasElement>('#splash-yard')
 const formatDate = new Intl.DateTimeFormat('en', {
@@ -38,6 +39,8 @@ async function refresh() {
       preview.builders,
     )
     stats.hidden = false
+    shapes.textContent = dailyShapesLine(preview.date)
+    shapes.hidden = !shapes.textContent
     label.textContent = preview.played
       ? 'See your result'
       : !preview.open || !preview.signedIn

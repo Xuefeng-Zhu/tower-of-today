@@ -4,11 +4,14 @@ import {
   type Block,
   CRANE_PERIOD,
   craneX,
+  dailyShapeSet,
   firstUnstable,
   generateFoundation,
   landingWindow,
+  type Piece,
   playerBlock,
   resolveDrop,
+  SHAPES,
   TRAVEL,
   towerHeight,
 } from './tower.ts'
@@ -18,7 +21,9 @@ const builder = {id: 't2_alice', name: 'Alice'}
 const foundation = generateFoundation(date)
 const piece = playerBlock(date, builder)
 
-test('piece geometry and the stone foundation are seeded by date', () => {
+test('December 7 and earlier retain their v1 seeds and geometry', () => {
+  assert.equal(dailyShapeSet(date), null)
+  assert.equal(dailyShapeSet('2026-12-06'), null)
   assert.deepEqual(piece, {
     shape: 'chamfer',
     width: 55,
@@ -27,13 +32,126 @@ test('piece geometry and the stone foundation are seeded by date', () => {
     id: builder.id,
     owner: builder.name,
   })
-  assert.notDeepEqual(playerBlock('2026-12-08', builder), piece)
+  assert.deepEqual(playerBlock('2026-12-06', builder), {
+    ...piece,
+    shape: 'dogleg',
+    width: 53,
+    height: 14,
+    tone: 0,
+  })
+  assert.deepEqual(landingWindow(foundation, piece), [-40, 40])
+  assert.deepEqual(
+    foundation.map(block => block.tone),
+    [1, 5],
+  )
   assert.deepEqual(generateFoundation(date), foundation)
   assert.equal(towerHeight(foundation), 16)
   assert.equal(firstUnstable(foundation), null)
   assert.equal(craneX(0), -TRAVEL)
   assert.equal(craneX(CRANE_PERIOD / 2), TRAVEL)
   assert.equal(craneX(CRANE_PERIOD), -TRAVEL)
+})
+
+test('the daily set is deterministic and every assigned piece comes from it', () => {
+  const sets = new Set<string>()
+  for (let offset = 0; offset < 28; offset += 1) {
+    const day = new Date(Date.UTC(2026, 11, 8 + offset))
+      .toISOString()
+      .slice(0, 10)
+    const shapes = dailyShapeSet(day)
+    assert.ok(shapes)
+    assert.ok(shapes.length === 2 || shapes.length === 3)
+    assert.equal(new Set(shapes).size, shapes.length)
+    assert.deepEqual(dailyShapeSet(day), shapes)
+    sets.add([...shapes].sort().join(','))
+
+    const dealt = new Set<Piece['shape']>()
+    for (let index = 0; index < 64; index += 1) {
+      const player = {...builder, id: `t2_builder_${index}`}
+      const block = playerBlock(day, player)
+      assert.deepEqual(playerBlock(day, {...player, name: 'Renamed'}), {
+        ...block,
+        owner: 'Renamed',
+      })
+      assert.ok(shapes.includes(block.shape))
+      dealt.add(block.shape)
+    }
+    assert.deepEqual(dealt, new Set(shapes))
+  }
+  assert.ok(sets.size > 7)
+})
+
+test('weekday sets increase the share of awkward shapes toward Sunday', () => {
+  const awkward: readonly Piece['shape'][] = ['tee', 'hook', 'sliver']
+  for (let week = 0; week < 4; week += 1) {
+    let previousShare = 0
+    for (let weekday = 0; weekday < 7; weekday += 1) {
+      const date = new Date(Date.UTC(2026, 11, 14 + 7 * week + weekday))
+        .toISOString()
+        .slice(0, 10)
+      const shapes = dailyShapeSet(date)
+      assert.ok(shapes)
+      const share =
+        shapes.filter(shape => awkward.includes(shape)).length / shapes.length
+      assert.ok(share >= previousShare, date)
+      if (weekday === 0) assert.equal(share, 0, date)
+      if (weekday === 6) {
+        assert.equal(share, 1, date)
+        assert.equal(shapes.length, 2, date)
+      }
+      assert.equal(shapes.includes('sliver'), weekday >= 4, date)
+      previousShare = share
+    }
+  }
+})
+
+test('each new shape bears a centered load and has a graded landing window', () => {
+  const pieces: Piece[] = [
+    {...piece, shape: 'tee', width: 60, height: 14},
+    {...piece, shape: 'hook', width: 60, height: 14},
+    {...piece, shape: 'sliver', width: 24, height: 24},
+  ]
+  for (const block of pieces) {
+    const geometry = SHAPES[block.shape]
+    assert.ok(geometry.area > 0)
+    assert.ok(geometry.center > geometry.bottom[0])
+    assert.ok(geometry.center < geometry.bottom[1])
+
+    const window = landingWindow(foundation, block)
+    assert.ok(window)
+    const x = Math.round((window[0] + window[1]) / 2)
+    const drop = resolveDrop(foundation, block, x)
+    assert.equal(drop.outcome, 'placed')
+    assert.equal(drop.precision.grade, 'PERFECT')
+    assert.equal(towerHeight(drop.tower), 16 + block.height)
+    const next = {...piece, id: 't2_bob'}
+    const stacked = resolveDrop(drop.tower, next, x)
+    assert.equal(stacked.outcome, 'placed')
+    assert.equal(firstUnstable(stacked.tower), null)
+    assert.equal(resolveDrop(foundation, block, TRAVEL).outcome, 'missed')
+  }
+})
+
+test('a Hook outside a Sliver’s safe bracket can topple it', () => {
+  const sliver: Piece = {...piece, shape: 'sliver', width: 24, height: 24}
+  const hook: Piece = {
+    ...piece,
+    id: 't2_bob',
+    owner: 'Bob',
+    shape: 'hook',
+    width: 60,
+    height: 14,
+  }
+  const edge = resolveDrop(foundation, sliver, 38)
+  assert.equal(edge.outcome, 'placed')
+  const window = landingWindow(edge.tower, hook)
+  assert.ok(window)
+  assert.equal(resolveDrop(edge.tower, hook, window[1]).outcome, 'placed')
+  const overload = resolveDrop(edge.tower, hook, window[1] + 1)
+  assert.equal(overload.outcome, 'toppled')
+  assert.equal(overload.precision.grade, 'MISS')
+  assert.deepEqual(overload.fallen, edge.tower.slice(2))
+  assert.deepEqual(overload.tower, foundation)
 })
 
 test('aim window contains stable positions and the first drop can place, slip or miss', () => {

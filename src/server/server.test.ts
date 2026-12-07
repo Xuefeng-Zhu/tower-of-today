@@ -14,7 +14,7 @@ import {
   type ShareResponse,
   type Today,
 } from '../shared/api.ts'
-import {resolveDrop} from '../shared/tower.ts'
+import {dailyShapeSet, resolveDrop, SHAPES} from '../shared/tower.ts'
 import {initialTower} from './db.ts'
 import {onReq} from './server.ts'
 
@@ -459,6 +459,39 @@ test('legacy receipts reopen and share without a precision grade', async () => {
       runAs: 'USER',
     },
   ])
+})
+
+test('a ranked drop and its shared receipt use the post’s daily shapes', async () => {
+  const sunday = '2026-12-13'
+  setValues(initialTower(postId, sunday))
+  mock.timers.setTime(Date.parse(`${sunday}T10:00:00Z`))
+  const today: Today = await (await request(Endpoint.Today)).json()
+  assert.equal(today.status, 'build')
+  const shapes = dailyShapeSet(sunday)
+  assert.ok(shapes)
+  assert.ok(shapes.includes(today.block.shape))
+  assert.ok(today.target)
+
+  const submitted = await drop(
+    Math.round((today.target[0] + today.target[1]) / 2),
+  )
+  assert.equal(submitted.status, 'submitted')
+  assert.deepEqual(submitted.block, today.block)
+  assert.equal(submitted.today.result.precision?.grade, 'PERFECT')
+  const preview: Preview = await (await request(Endpoint.Preview)).json()
+  assert.equal(preview.date, sunday)
+  assert.equal(preview.crown.at(-1)?.shape, today.block.shape)
+
+  const share: ShareResponse = await (
+    await request(Endpoint.Share, {method: 'POST'})
+  ).json()
+  assert.equal(share.status, 'posted')
+  const comment = comments[0]
+  assert.ok(comment && 'text' in comment)
+  assert.equal(
+    comment.text.split('\n').at(-1),
+    `Daily shapes · ${shapes.map(id => SHAPES[id].name).join(' · ')}`,
+  )
 })
 
 test('share offers copy if Reddit denies consent or returns the app as author', async t => {

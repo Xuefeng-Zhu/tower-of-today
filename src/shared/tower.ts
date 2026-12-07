@@ -2,6 +2,7 @@ export const TRAVEL = 102
 export const CRANE_PERIOD = 4400
 const FOUNDATION_HEIGHT = 16
 const MIN_BRACKET_WIDTH = 28
+const DAILY_SHAPES_START = '2026-12-08'
 
 type Point = [number, number]
 type Vertices = [Point, ...Point[]]
@@ -48,6 +49,30 @@ const shapeVertices = {
     [0.5, 1],
     [-0.42, 1],
   ],
+  tee: [
+    [-0.21, 0],
+    [0.21, 0],
+    [0.21, 0.62],
+    [0.5, 0.62],
+    [0.5, 1],
+    [-0.5, 1],
+    [-0.5, 0.62],
+    [-0.21, 0.62],
+  ],
+  hook: [
+    [-0.5, 0],
+    [0.1, 0],
+    [0.1, 0.55],
+    [0.5, 0.55],
+    [0.5, 1],
+    [-0.5, 1],
+  ],
+  sliver: [
+    [-0.5, 0],
+    [0.5, 0],
+    [0.5, 1],
+    [-0.5, 1],
+  ],
 } satisfies Record<string, Vertices>
 
 type ShapeId = keyof typeof shapeVertices
@@ -81,9 +106,25 @@ export const SHAPES = {
   chamfer: shape('Chamfer', shapeVertices.chamfer),
   wing: shape('Wing', shapeVertices.wing),
   notch: shape('Notch', shapeVertices.notch),
+  tee: shape('Tee', shapeVertices.tee),
+  hook: shape('Hook', shapeVertices.hook),
+  sliver: shape('Sliver', shapeVertices.sliver),
 }
 
-const SHAPE_IDS = ['keystone', 'dogleg', 'chamfer', 'wing', 'notch'] as const
+const V1_SHAPES = ['keystone', 'dogleg', 'chamfer', 'wing', 'notch'] as const
+const WIDE_TOPS = ['keystone', 'notch'] as const
+type ShapePool = readonly ShapeId[]
+// One distinct shape per pool, in UTC weekday order.
+const DAILY_SHAPE_POOLS: readonly (readonly ShapePool[])[] = [
+  [['tee', 'hook'], ['sliver']], // Sunday
+  [['keystone'], ['notch', 'wing']],
+  [WIDE_TOPS, WIDE_TOPS, ['wing', 'hook']],
+  [WIDE_TOPS, ['dogleg', 'chamfer'], ['tee', 'hook']],
+  [['dogleg', 'chamfer'], ['tee'], ['hook']],
+  [WIDE_TOPS, ['tee', 'hook'], ['sliver']],
+  [['sliver'], ['tee', 'hook'], ['wing', 'tee', 'hook']],
+]
+
 export type Material = 0 | 1 | 2 | 3 | 4 | 5
 const MATERIALS = [0, 1, 2, 3, 4, 5] as const
 
@@ -124,27 +165,53 @@ function seededRandom(seed: string) {
   }
 }
 
-function integer(random: () => number, min: number, max: number) {
-  return min + Math.floor(random() * (max - min + 1))
+function integer(roll: number, min: number, max: number) {
+  return min + Math.floor(roll * (max - min + 1))
 }
 
-export function randomPiece(random = Math.random): Omit<Piece, 'id' | 'owner'> {
-  const width = integer(random, 49, 76)
-  const height = integer(random, 11, 16)
-  // Keep the POC's piece geometry and use its palette for the rest of the crew.
-  const shapeId =
-    SHAPE_IDS[integer(random, 0, SHAPE_IDS.length - 1)] ?? SHAPE_IDS[0]
+function pieceVersion(date: string) {
+  return date < DAILY_SHAPES_START ? 1 : 2
+}
+
+export function dailyShapeSet(date: string): readonly ShapeId[] | null {
+  if (pieceVersion(date) === 1) return null
+  const weekday = new Date(`${date}T00:00:00Z`).getUTCDay()
+  const pools = DAILY_SHAPE_POOLS[weekday]
+  if (!pools) return null
+
+  const random = seededRandom(`tower:v2:shapes:${date}`)
+  const shapes: ShapeId[] = []
+  for (const pool of pools) {
+    const available = pool.filter(id => !shapes.includes(id))
+    const id = available[Math.floor(random() * available.length)]
+    if (id) shapes.push(id)
+  }
+  return shapes
+}
+
+export function randomPiece(
+  date: string,
+  random = Math.random,
+): Omit<Piece, 'id' | 'owner'> {
+  const shapes = dailyShapeSet(date) ?? V1_SHAPES
+  // Preserve the v1 draw order for historical pieces.
+  const widthRoll = random()
+  const heightRoll = random()
+  const shapeId = shapes[Math.floor(random() * shapes.length)] ?? V1_SHAPES[0]
+  const sliver = shapeId === 'sliver'
   return {
     shape: shapeId,
-    width,
-    height,
-    tone: MATERIALS[integer(random, 0, MATERIALS.length - 1)] ?? MATERIALS[0],
+    width: sliver ? integer(widthRoll, 21, 29) : integer(widthRoll, 49, 76),
+    height: sliver ? integer(heightRoll, 23, 29) : integer(heightRoll, 11, 16),
+    tone: MATERIALS[Math.floor(random() * MATERIALS.length)] ?? MATERIALS[0],
   }
 }
 
 export function playerBlock(date: string, player: Builder): Piece {
-  const random = seededRandom(`tower:v1:piece:${date}:${player.id}`)
-  return {...randomPiece(random), id: player.id, owner: player.name}
+  const random = seededRandom(
+    `tower:v${pieceVersion(date)}:piece:${date}:${player.id}`,
+  )
+  return {...randomPiece(date, random), id: player.id, owner: player.name}
 }
 
 export function generateFoundation(date: string): Block[] {
