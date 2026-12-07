@@ -94,15 +94,20 @@ export type Piece = {
   id: string
   owner: string | null
 }
-export type Block = Piece & {x: number}
+type LandingGrade = 'PERFECT' | 'GOOD' | 'CLOSE'
+export type Block = Piece & {x: number; grade?: LandingGrade}
 export type Outcome = 'placed' | 'missed' | 'slipped' | 'toppled'
+export type DropPrecision =
+  | {grade: LandingGrade; offsetPercent: number}
+  | {grade: 'MISS'; offsetPercent: number | null}
 type Direction = -1 | 0 | 1
-export type Drop = {
+type Placement = {
   outcome: Outcome
   tower: readonly Block[]
   fallen: readonly Block[]
   direction: Direction
 }
+export type Drop = Placement & {precision: DropPrecision}
 
 function seededRandom(seed: string) {
   let state = 2166136261
@@ -206,12 +211,7 @@ export function firstUnstable(tower: readonly Block[]) {
   return failed
 }
 
-export function resolveDrop(
-  tower: readonly Block[],
-  piece: Piece,
-  x: number,
-): Drop {
-  const block = {...piece, x}
+function resolvePlacement(tower: readonly Block[], block: Block): Placement {
   const support = tower.at(-1)
   const [left, right] = contact(support, block)
   if (right - left < 2) {
@@ -219,7 +219,7 @@ export function resolveDrop(
       outcome: 'missed',
       tower,
       fallen: [],
-      direction: x < (support?.x ?? 0) ? -1 : 1,
+      direction: block.x < (support?.x ?? 0) ? -1 : 1,
     }
   }
 
@@ -255,9 +255,37 @@ export function landingWindow(
   let left: number | null = null
   let right = 0
   for (let x = -TRAVEL; x <= TRAVEL; x += 1) {
-    if (resolveDrop(tower, block, x).outcome !== 'placed') continue
+    if (resolvePlacement(tower, {...block, x}).outcome !== 'placed') continue
     left ??= x
     right = x
   }
   return left === null ? null : [left, right]
+}
+
+function gradeDrop(
+  target: LandingWindow | null,
+  x: number,
+  outcome: Outcome,
+): DropPrecision {
+  if (!target) return {grade: 'MISS', offsetPercent: null}
+  const [left, right] = target
+  const center = (left + right) / 2
+  const halfWidth = Math.max(0.5, (right - left) / 2)
+  const offsetPercent = Math.ceil((100 * Math.abs(x - center)) / halfWidth)
+  if (outcome !== 'placed') return {grade: 'MISS', offsetPercent}
+  if (offsetPercent <= 10) return {grade: 'PERFECT', offsetPercent}
+  if (offsetPercent <= 50) return {grade: 'GOOD', offsetPercent}
+  return {grade: 'CLOSE', offsetPercent}
+}
+
+export function resolveDrop(
+  tower: readonly Block[],
+  piece: Piece,
+  x: number,
+): Drop {
+  const block: Block = {...piece, x}
+  const placement = resolvePlacement(tower, block)
+  const precision = gradeDrop(landingWindow(tower, piece), x, placement.outcome)
+  if (precision.grade !== 'MISS') block.grade = precision.grade
+  return {...placement, precision}
 }

@@ -10,6 +10,7 @@ import {
   type NextTower,
   type Played,
   type Preview,
+  type Result,
   type ShareResponse,
   type Today,
 } from '../shared/api.ts'
@@ -254,6 +255,7 @@ test('drop accepts an integer aim within the crane range and rejects extra field
     {x: 1.1},
     {x: '0'},
     {x: 0, outcome: 'placed'},
+    {x: 0, precision: {grade: 'PERFECT', offsetPercent: 0}},
     {},
   ]) {
     const response = await request(Endpoint.Drop, {method: 'POST', payload})
@@ -281,6 +283,7 @@ test('concurrent builders both play against the Redis tower at their commit', as
   )
   assert.deepEqual(late.today.community.tower, expected.tower)
   assert.equal(late.today.result.outcome, expected.outcome)
+  assert.deepEqual(late.today.result.precision, expected.precision)
   assert.equal(late.today.community.builders, 2)
   const preview: Preview = await (await request(Endpoint.Preview)).json()
   assert.equal(preview.builders, 2)
@@ -312,6 +315,7 @@ test('a miss counts toward the streak and past posts preserve their receipts', a
   const first = await drop(102)
   assert.equal(first.status, 'submitted')
   assert.equal(first.today.result.outcome, 'missed')
+  assert.equal(first.today.result.precision?.grade, 'MISS')
   assert.equal(first.today.result.streak, 1)
   mock.timers.setTime(Date.parse('2026-12-08T00:00:00Z'))
   assert.equal((await drop(0, 'bob')).status, 'closed')
@@ -387,7 +391,13 @@ test('share uses the stored receipt and posts once as the Reddit user', async ()
   ).json()
   assert.equal(before.status, 'copy')
   assert.deepEqual(comments, [])
-  await drop(102)
+  const submitted = await drop(0)
+  assert.equal(submitted.status, 'submitted')
+  assert.deepEqual(submitted.today.result.precision, {
+    grade: 'PERFECT',
+    offsetPercent: 0,
+  })
+  assert.equal(submitted.today.community.tower.at(-1)?.grade, 'PERFECT')
   for (let i = 0; i < 2; i += 1) {
     const response: ShareResponse = await (
       await request(Endpoint.Share, {method: 'POST'})
@@ -397,12 +407,39 @@ test('share uses the stored receipt and posts once as the Reddit user', async ()
   assert.deepEqual(comments, [
     {
       id: postId,
-      text: `Daily Tower · ${date}\n◇ 0.0 m · 1-day streak`,
+      text: `Daily Tower · ${date}\n▲ +${(submitted.block.height / 10).toFixed(1)} m · PERFECT · 1-day streak`,
       runAs: 'USER',
     },
   ])
   const reopened: Played = await (await request(Endpoint.Today)).json()
   assert.equal(reopened.shared, true)
+  assert.deepEqual(reopened.result, submitted.today.result)
+})
+
+test('legacy receipts reopen and share without a precision grade', async () => {
+  const result: Result = {
+    outcome: 'missed',
+    x: 102,
+    direction: 1,
+    delta: 0,
+    fallen: [],
+    streak: 1,
+  }
+  setValue(`played:${postId}:${alice}`, JSON.stringify(result))
+  const reopened: Played = await (await request(Endpoint.Today)).json()
+  assert.deepEqual(reopened.result, result)
+  assert.equal((await drop(0)).status, 'already-played')
+  const share: ShareResponse = await (
+    await request(Endpoint.Share, {method: 'POST'})
+  ).json()
+  assert.equal(share.status, 'posted')
+  assert.deepEqual(comments, [
+    {
+      id: postId,
+      text: `Daily Tower · ${date}\n◇ 0.0 m · 1-day streak`,
+      runAs: 'USER',
+    },
+  ])
 })
 
 test('share offers copy if Reddit denies consent or returns the app as author', async t => {

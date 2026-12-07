@@ -44,6 +44,7 @@ const PAPER = '#fbf4df'
 const INK = '#112d38'
 const MINT = '#e0f1a8'
 const CORAL = '#ffad82'
+const GOLD = '#ffd470'
 const MONO = '700 11px ui-monospace, "Courier New", monospace'
 const MATERIALS = [
   ['#e6c58a', '#fae4b6', '#a88153'],
@@ -509,13 +510,14 @@ function impactDust(
   x: number,
   y: number,
   age: number,
-  placed: boolean,
+  color: string,
 ) {
   const t = age - IMPACT
   if (t < 0 || t > 0.54) return
   ctx.save()
   ctx.globalAlpha = 1 - t / 0.54
-  ctx.strokeStyle = placed ? MINT : CORAL
+  ctx.strokeStyle = color
+  ctx.fillStyle = color
   ctx.lineWidth = 1.5
   ctx.beginPath()
   ctx.ellipse(x, y - 1, 6 + t * 96, 3 + t * 23, 0, 0, Math.PI * 2)
@@ -524,7 +526,6 @@ function impactDust(
     const direction = spark % 2 === 0 ? 1 : -1
     const px = x + direction * ((spark % 4) * 5 + (45 + spark * 6) * t)
     const py = y - (15 + spark * 5) * t + 68 * t * t
-    ctx.fillStyle = placed ? MINT : CORAL
     ctx.fillRect(px, py, 2 + (spark % 3), 2 + (spark % 2))
   }
   ctx.restore()
@@ -800,8 +801,15 @@ export function createYard(canvas: HTMLCanvasElement) {
           true,
         )
       }
-      if (outcome !== 'missed' && !reduced)
-        impactDust(ctx, start, crownY, drop.age, outcome === 'placed')
+      if (outcome !== 'missed' && !reduced) {
+        const color =
+          result.precision?.grade === 'PERFECT'
+            ? GOLD
+            : outcome === 'placed'
+              ? MINT
+              : CORAL
+        impactDust(ctx, start, crownY, drop.age, color)
+      }
     }
     const occupied: TagBox[] = []
     for (const tag of tags)

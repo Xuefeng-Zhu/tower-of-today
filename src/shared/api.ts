@@ -2,6 +2,7 @@ import type {
   Block,
   Builder,
   Drop,
+  DropPrecision,
   LandingWindow,
   Outcome,
   Piece,
@@ -39,6 +40,7 @@ export type Result = {
   delta: number
   fallen: ReadonlyArray<Pick<Block, 'id' | 'owner'>>
   streak: number
+  precision?: DropPrecision
 }
 
 export type Preview = Pick<Community, 'height' | 'builders'> & {
@@ -77,7 +79,8 @@ export function resultShareText(date: string, result: Result): string {
   const symbol = result.delta > 0 ? '▲' : result.delta < 0 ? '▼' : '◇'
   const sign = result.delta > 0 ? '+' : result.delta < 0 ? '−' : ''
   const score = (Math.abs(result.delta) / 10).toFixed(1)
-  return `Daily Tower · ${date}\n${symbol} ${sign}${score} m · ${result.streak}-day streak`
+  const grade = result.precision ? ` · ${result.precision.grade}` : ''
+  return `Daily Tower · ${date}\n${symbol} ${sign}${score} m${grade} · ${result.streak}-day streak`
 }
 
 export const Endpoint = {

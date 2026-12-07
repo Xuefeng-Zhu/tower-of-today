@@ -1,6 +1,6 @@
 import type {Outcome} from '../shared/tower.ts'
 
-type Cue = Outcome | 'start' | 'release' | 'zone'
+type Cue = Outcome | 'start' | 'release' | 'zone' | 'perfect'
 
 const MUTE_KEY = 'daily-tower:muted'
 
@@ -123,11 +123,18 @@ export function createSound() {
       case 'zone':
         tone(at, 592, 592, 0.075, 0.095, 'sine')
         break
+      case 'perfect':
       case 'placed':
         knock(at, 780, 0.14, 0.47)
         tone(at, 115, 59, 0.15, 0.52)
-        tone(at + 0.29, 523, 523, 0.16, 0.17, 'sine')
-        tone(at + 0.39, 659, 659, 0.22, 0.14, 'sine')
+        if (cue === 'perfect') {
+          tone(at + 0.15, 523, 523, 0.2, 0.23, 'sine')
+          tone(at + 0.26, 659, 659, 0.23, 0.2, 'sine')
+          tone(at + 0.37, 1047, 1047, 0.3, 0.18, 'sine')
+        } else {
+          tone(at + 0.29, 523, 523, 0.16, 0.17, 'sine')
+          tone(at + 0.39, 659, 659, 0.22, 0.14, 'sine')
+        }
         break
       case 'toppled':
         knock(at, 650, 0.16, 0.46)

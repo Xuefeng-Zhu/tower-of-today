@@ -382,6 +382,12 @@ h1 span {
   color: var(--ink);
 }
 
+.aim[data-perfect] {
+  border-color: #ffd470;
+  background: #ffd470;
+  color: var(--ink);
+}
+
 [data-phase='drop'] .aim-bracket {
   display: none;
 }
@@ -558,6 +564,18 @@ h1 span {
 }
 .receipt h2:focus {
   outline: none;
+}
+
+:where([data-grade='PERFECT']) .receipt h2 {
+  color: #75410c;
+}
+
+.precision {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 720;
+  line-height: 1.2;
 }
 
 .score {

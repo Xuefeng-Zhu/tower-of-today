@@ -170,6 +170,7 @@ export async function submitDrop(
           : 1
       const result: Result = {
         outcome: resolved.outcome,
+        precision: resolved.precision,
         x,
         direction: resolved.direction,
         delta: height - before.height,

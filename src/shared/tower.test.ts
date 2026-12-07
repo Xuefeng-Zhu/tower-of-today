@@ -37,9 +37,41 @@ test('aim window contains stable positions and the first drop can place, slip or
     const result = resolveDrop(foundation, piece, x)
     outcomes.add(result.outcome)
     assert.equal(result.outcome === 'placed', x >= window[0] && x <= window[1])
+    assert.equal(result.precision.grade === 'MISS', result.outcome !== 'placed')
     assert.deepEqual(result.tower.slice(0, foundation.length), foundation)
   }
   assert.deepEqual(outcomes, new Set(['placed', 'slipped', 'missed']))
+})
+
+test('precision measures from the bracket center and grades both sides', () => {
+  const tower = foundation.map(block => ({...block, x: 13}))
+  assert.deepEqual(landingWindow(tower, piece), [-27, 53])
+  const cases = [
+    {x: 13, grade: 'PERFECT', offsetPercent: 0},
+    {x: 9, grade: 'PERFECT', offsetPercent: 10},
+    {x: 18, grade: 'GOOD', offsetPercent: 13},
+    {x: -7, grade: 'GOOD', offsetPercent: 50},
+    {x: 34, grade: 'CLOSE', offsetPercent: 53},
+    {x: 53, grade: 'CLOSE', offsetPercent: 100},
+    {x: -28, grade: 'MISS', offsetPercent: 103},
+  ]
+  for (const {x, grade, offsetPercent} of cases) {
+    const result = resolveDrop(tower, piece, x)
+    assert.deepEqual(result.precision, {grade, offsetPercent})
+    assert.equal(
+      result.tower.at(-1)?.grade,
+      grade === 'MISS' ? undefined : grade,
+    )
+  }
+})
+
+test('a drop with no stable bracket has no center offset', () => {
+  const tower = foundation.map(block => ({...block, x: 300}))
+  assert.equal(landingWindow(tower, piece), null)
+  assert.deepEqual(resolveDrop(tower, piece, 0).precision, {
+    grade: 'MISS',
+    offsetPercent: null,
+  })
 })
 
 test('an overloaded joint drops real builders while preserving the anchored foundation', () => {
@@ -57,6 +89,7 @@ test('an overloaded joint drops real builders while preserving the anchored foun
   const heavy = {...piece, shape: 'keystone' as const, width: 76, height: 16}
   const result = resolveDrop(tower, heavy, 61)
   assert.equal(result.outcome, 'toppled')
-  assert.deepEqual(result.fallen, [crown])
+  assert.equal(result.precision.grade, 'MISS')
+  assert.deepEqual(result.fallen, [{...crown, grade: 'CLOSE'}])
   assert.deepEqual(result.tower, foundation)
 })

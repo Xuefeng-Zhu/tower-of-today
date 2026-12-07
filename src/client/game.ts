@@ -158,6 +158,7 @@ function setPhase(next: Phase) {
   tourScroll.hidden = !touring
   $('tour-position').hidden = !touring
   aim.hidden = !usingCrane
+  delete aim.dataset.perfect
   $('next').hidden = !result
   $('manual-share').hidden = true
   feedback()
@@ -317,7 +318,16 @@ function showResult(moveFocus = true) {
   if (!moveFocus) focus = 0
   const [title, score] = resultText(result)
   game.dataset.outcome = result.outcome
-  $('outcome').textContent = title
+  const precision = result.precision
+  game.dataset.grade = precision?.grade ?? ''
+  $('outcome').textContent = precision?.grade ?? title
+  $('result-label').textContent =
+    precision?.grade === 'MISS' ? title : 'Your daily drop'
+  const offset = $('precision')
+  const offsetPercent = precision?.offsetPercent
+  offset.hidden = offsetPercent == null
+  offset.textContent =
+    offsetPercent == null ? '' : `${offsetPercent}% off center`
   $('score').textContent = score
   $('score').setAttribute('aria-label', `Height change: ${score}`)
   const fallen = result.fallen.map(row => `@${row.owner}`)
@@ -359,15 +369,20 @@ function updateWind(strength: number) {
     $('wind-arrow').textContent = direction
 }
 
-function land(outcome: Result['outcome']) {
-  $('aim-label').textContent = IMPACT_LABEL[outcome]
-  sound.play(outcome)
+function land({outcome, precision}: Result) {
+  const perfect = precision?.grade === 'PERFECT'
+  aim.toggleAttribute('data-perfect', perfect)
+  $('aim-label').textContent = perfect
+    ? 'Perfect landing!'
+    : IMPACT_LABEL[outcome]
+  sound.play(perfect ? 'perfect' : outcome)
   if (
     !reducedMotion.matches &&
     navigator.vibrate &&
     (navigator.userActivation?.hasBeenActive ?? true)
   ) {
-    if (outcome === 'placed') navigator.vibrate(24)
+    if (perfect) navigator.vibrate([24, 50, 36])
+    else if (outcome === 'placed') navigator.vibrate(24)
     else if (outcome === 'slipped') navigator.vibrate(16)
     else if (outcome === 'toppled') navigator.vibrate([34, 80, 24, 65, 18])
   }
@@ -396,7 +411,7 @@ function render(now: number) {
     drop.lastFrame = now
     if (!drop.landed && drop.age >= IMPACT) {
       drop.landed = true
-      land(drop.today.result.outcome)
+      land(drop.today.result)
     }
     if (drop.age >= DROP_DURATION[drop.today.result.outcome]) {
       today = drop.today

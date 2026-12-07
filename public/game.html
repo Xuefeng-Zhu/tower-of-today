@@ -128,7 +128,14 @@
           <div class="receipt-head">
             <div>
               <p class="label" id="result-label">Your daily drop</p>
-              <h2 id="outcome" tabindex="-1">Drop result</h2>
+              <h2
+                id="outcome"
+                tabindex="-1"
+                aria-describedby="result-label precision"
+              >
+                Drop result
+              </h2>
+              <p class="precision" id="precision" hidden></p>
             </div>
             <p class="score" id="score"></p>
           </div>
