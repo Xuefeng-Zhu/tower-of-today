@@ -1,6 +1,6 @@
 {
   "$schema": "https://developers.reddit.com/schema/config-file.v1.json",
-  "name": "<% name %>",
+  "name": "daily-tower",
   "post": {
     "entrypoints": {
       "default": {
@@ -15,8 +15,8 @@
   "menu": {
     "items": [
       {
-        "label": "[<% name %>] New Post",
-        "description": "Create a new <% name %> post.",
+        "label": "[daily-tower] New Post",
+        "description": "Create a new daily-tower post.",
         "location": "subreddit",
         "endpoint": "/internal/on/menu/new-post"
       }
