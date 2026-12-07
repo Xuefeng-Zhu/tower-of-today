@@ -1,4 +1,4 @@
-import type {Community, Played, Today} from '../shared/api.ts'
+import type {Community, Result} from '../shared/api.ts'
 import {
   type Block,
   type LandingWindow,
@@ -24,12 +24,18 @@ export type DropAnimation = {
   lastFrame: number
   age: number
   landed: boolean
-  before: Community
+  before: Pick<Community, 'tower' | 'height'>
   block: Piece
-  today: Played
+  result: Pick<
+    Result,
+    'x' | 'outcome' | 'direction' | 'delta' | 'fallen' | 'precision'
+  >
 }
 type Scene = {
-  today?: Today
+  stack?: Pick<Community, 'tower' | 'height'>
+  playerId?: string
+  swing?: {block: Piece; target: LandingWindow | null}
+  practicing: boolean
   phase: Phase
   focus: number
   x: number
@@ -545,7 +551,10 @@ export function createYard(canvas: HTMLCanvasElement) {
   const backdropContext = backdrop.getContext('2d')
 
   return ({
-    today,
+    stack,
+    playerId,
+    swing,
+    practicing,
     phase,
     focus,
     x,
@@ -582,18 +591,15 @@ export function createYard(canvas: HTMLCanvasElement) {
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.drawImage(backdrop, 0, 0)
-    if (!today) return
+    if (!stack) return
     ctx.setTransform(bufferWidth / width, 0, 0, bufferHeight / height, 0, 0)
 
     const touring = phase === 'tour'
     const aiming = phase === 'start' || phase === 'play'
     const atCrane = aiming || phase === 'drop'
-    const community = drop?.before ?? today.community
-    const tower = community.tower
-    const measuredHeight = community.height
-    const aimingState = today.status === 'build' ? today : null
-    const block = drop?.block ?? aimingState?.block
-    const result = drop?.today.result
+    const {tower, height: measuredHeight} = drop?.before ?? stack
+    const block = drop?.block ?? swing?.block
+    const result = drop?.result
     const center = width * 0.47
     const sx = Math.min(1.43, (width - 48) / (2 * TRAVEL + 76))
     const pixelX = (position: number) => center + position * sx
@@ -666,7 +672,7 @@ export function createYard(canvas: HTMLCanvasElement) {
       level += row.height
       if (bottom - row.height * sy > clipBottom + 8) continue
       const heightAbove = tower.length - 1 - index
-      const you = row.id === today.player?.id
+      const you = row.id === playerId
       const falling = index >= cut
       let px = pixelX(row.x)
       let py = bottom
@@ -694,7 +700,12 @@ export function createYard(canvas: HTMLCanvasElement) {
           (heightAbove === 0 && !drop) ||
           (falling && heightAbove < 3 && aftermath < 0.77)
         : touring && index === 0
-      if (tagged && tagY >= clipTop + 10 && tagY <= clipBottom - 10) {
+      if (
+        !practicing &&
+        tagged &&
+        tagY >= clipTop + 10 &&
+        tagY <= clipBottom - 10
+      ) {
         const odd = heightAbove % 2 === 1
         const left = falling ? odd === direction < 0 : touring && odd
         tags.push([
@@ -736,8 +747,8 @@ export function createYard(canvas: HTMLCanvasElement) {
         const top = cargoY - block.height * cargoScale
         const hint =
           phase === 'start' && !reduced ? 0.5 + 0.5 * Math.sin(clock / 230) : 0
-        if (aiming && aimingState)
-          guide(ctx, pixelX, crownY, cargoY + 3, aimingState.target, x, hint)
+        if (aiming && swing)
+          guide(ctx, pixelX, crownY, cargoY + 3, swing.target, x, hint)
         line(
           ctx,
           [

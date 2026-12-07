@@ -128,8 +128,7 @@ function integer(random: () => number, min: number, max: number) {
   return min + Math.floor(random() * (max - min + 1))
 }
 
-export function playerBlock(date: string, player: Builder): Piece {
-  const random = seededRandom(`tower:v1:piece:${date}:${player.id}`)
+export function randomPiece(random = Math.random): Omit<Piece, 'id' | 'owner'> {
   const width = integer(random, 49, 76)
   const height = integer(random, 11, 16)
   // Keep the POC's piece geometry and use its palette for the rest of the crew.
@@ -140,9 +139,12 @@ export function playerBlock(date: string, player: Builder): Piece {
     width,
     height,
     tone: MATERIALS[integer(random, 0, MATERIALS.length - 1)] ?? MATERIALS[0],
-    id: player.id,
-    owner: player.name,
   }
+}
+
+export function playerBlock(date: string, player: Builder): Piece {
+  const random = seededRandom(`tower:v1:piece:${date}:${player.id}`)
+  return {...randomPiece(random), id: player.id, owner: player.name}
 }
 
 export function generateFoundation(date: string): Block[] {

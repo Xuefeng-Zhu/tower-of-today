@@ -2,12 +2,19 @@ import {canRunAsUser, navigateTo, showLoginPrompt} from '@devvit/web/client'
 import {
   type Activity,
   dayStart,
+  type Played,
   type Result,
   resultShareText,
   type Today,
 } from '../shared/api.ts'
-import {craneX, SHAPES} from '../shared/tower.ts'
+import {
+  craneX,
+  type DropPrecision,
+  type Piece,
+  SHAPES,
+} from '../shared/tower.ts'
 import {getNextTower, getToday, postReceipt, submitResult} from './fetch.ts'
+import {practiceBase, practiceDrop, practiceSwing} from './practice.ts'
 import {createSound} from './sound.ts'
 import {
   createYard,
@@ -26,6 +33,7 @@ function $<T extends HTMLElement = HTMLElement>(id: string): T {
 const game = $('game')
 const stage = $('stage')
 const action = $<HTMLButtonElement>('action')
+const warmUpButton = $<HTMLButtonElement>('warm-up')
 const aim = $('aim')
 const tourScroll = $('tour-scroll')
 const soundButton = $('sound')
@@ -50,7 +58,18 @@ const IMPACT_LABEL = {
   missed: 'Clear of the tower',
 }
 
+type Practice = {
+  swing: ReturnType<typeof practiceSwing>
+  stack: ReturnType<typeof practiceDrop>['stack']
+}
+type ActiveDrop = DropAnimation &
+  (
+    | {kind: 'daily'; today: Played}
+    | ({kind: 'practice'} & ReturnType<typeof practiceDrop>)
+  )
+
 let today: Today | undefined
+let practice: Practice | null = null
 let phase: Phase = 'loading'
 let animationFrame = 0
 let countdownTimer = 0
@@ -60,7 +79,7 @@ let focus = 0.72
 let startedAt = 0
 let visibleX = craneX(0)
 let ready = false
-let drop: DropAnimation | null = null
+let drop: ActiveDrop | null = null
 let tourOffset = 0
 let drag: {y: number; offset: number} | undefined
 let shareBusy = false
@@ -88,23 +107,48 @@ function feedback(message = '') {
   $('feedback').hidden = !message
 }
 
+function currentSwing() {
+  return practice?.swing ?? (today?.status === 'build' ? today : undefined)
+}
+
+function homePhase() {
+  return today?.status === 'played'
+    ? 'result'
+    : today?.status === 'build'
+      ? 'start'
+      : 'observe'
+}
+
+function startPractice(next: 'start' | 'play') {
+  practice = {swing: practiceSwing(), stack: practiceBase}
+  game.dataset.mode = 'practice'
+  warmUpButton.textContent = 'Back to tower'
+  stage.removeAttribute('aria-description')
+  showPiece(practice.swing.block)
+  setPhase(next)
+}
+
+function updateWarmUpButton() {
+  warmUpButton.disabled = shareBusy || navigating
+}
+
 function updateAim(inZone: boolean) {
   ready = inZone
   aim.dataset.ready = String(inZone)
   const hint =
-    phase === 'start'
+    phase === 'start' && !practice
       ? 'Drop inside the bracket. It tightens as the tower grows.'
       : 'Drop when the arrow is in the bracket'
   $('aim-label').textContent = inZone
     ? 'In the zone · Drop now'
-    : today?.status === 'build' && !today.target
+    : !currentSwing()?.target
       ? 'Aim where the block can find support'
       : hint
 }
 
 function updateCountdown() {
   clearTimeout(countdownTimer)
-  if (phase !== 'result' || !today) return
+  if (phase !== 'result' || practice || !today) return
   const remaining = Math.max(0, Math.ceil((today.closesAt - Date.now()) / 1000))
   countdown.hidden = !remaining
   nextButton.hidden = Boolean(remaining)
@@ -137,8 +181,12 @@ function updateTourPosition() {
 function setPhase(next: Phase) {
   phase = next
   game.dataset.phase = next
-  const result = next === 'result'
+  const practicing = practice !== null
+  const result = next === 'result' && !practicing
+  const practiceResult = next === 'result' && practicing
   const touring = next === 'tour'
+  const canTour =
+    !practicing && (result || next === 'observe' || next === 'start')
   const usingCrane = next === 'start' || next === 'play' || next === 'drop'
   const unavailable = next === 'loading' || next === 'error'
   $('hud').hidden = unavailable
@@ -147,13 +195,20 @@ function setPhase(next: Phase) {
     $('site-status').textContent =
       next === 'loading' ? 'Opening today’s tower…' : 'The yard couldn’t open'
   action.hidden = next === 'loading'
+  warmUpButton.hidden = !(practicing || canTour || next === 'play')
   $('manifest').hidden = !usingCrane
+  $('latest-drop').hidden = practicing
   $('receipt').hidden = !result
+  $('practice-result').hidden = !practiceResult
   $('history').hidden = !touring
   $('hud-side').hidden = !usingCrane
+  $('hud-height').hidden = practicing
+  $('practice-badge').hidden = !practicing
+  $('crew-count').hidden = practicing
   $('wind').hidden = !usingCrane
-  $('tour-open').hidden = !(result || next === 'observe' || next === 'start')
+  $('tour-open').hidden = !canTour
   $('early-site').hidden =
+    practicing ||
     !(usingCrane || next === 'observe') ||
     !today?.closesAt ||
     today.closesAt <= Date.now() ||
@@ -169,8 +224,12 @@ function setPhase(next: Phase) {
   stage.setAttribute(
     'aria-label',
     next === 'play'
-      ? 'Crane controls. Tap the field or use the Drop block button.'
-      : 'Tower construction site',
+      ? practicing
+        ? 'Practice crane controls. Tap the field or use the Drop practice block button.'
+        : 'Crane controls. Tap the field or use the Drop block button.'
+      : practicing
+        ? 'Practice yard'
+        : 'Tower construction site',
   )
   $('height-label').textContent =
     result || touring ? 'Today’s tower' : 'Shared tower'
@@ -184,16 +243,18 @@ function setPhase(next: Phase) {
     idleSince = performance.now()
     visibleX = craneX(0)
     updateAim(false)
-    setAction('Start crane', '→')
+    setAction(practicing ? 'Start practice swing' : 'Start crane', '→')
   } else if (next === 'play') {
     startedAt = performance.now()
     visibleX = craneX(0)
     updateAim(false)
-    setAction('Drop block', '↓')
+    setAction(practicing ? 'Drop practice block' : 'Drop block', '↓')
   } else if (next === 'drop') {
     aim.dataset.ready = 'false'
     $('aim-label').textContent = 'Releasing block…'
     setAction('Dropping…', '↓', true)
+  } else if (practiceResult) {
+    setAction('Swing again', '↻')
   } else if (result) {
     if (posted) {
       setAction('Posted to comments', '✓', true)
@@ -226,6 +287,18 @@ function activityText(entry: Activity) {
   }
 }
 
+function showPiece(block: Piece) {
+  const shape = SHAPES[block.shape]
+  $('piece-name').textContent = shape.name
+  const path = shape.vertices.map(
+    ([x, y]) => `${(x + 0.5) * 100}% ${(1 - y) * 100}%`,
+  )
+  $('piece-icon').style.setProperty(
+    '--piece-path',
+    `polygon(${path.join(', ')})`,
+  )
+}
+
 function updateHud(community = today?.community) {
   if (!today || !community) return
   const {date} = today
@@ -240,17 +313,7 @@ function updateHud(community = today?.community) {
     'aria-description',
     `Tower height ${meters(community.height)}. ${community.builders} builders.`,
   )
-  if (today.status === 'build') {
-    const shape = SHAPES[today.block.shape]
-    $('piece-name').textContent = shape.name
-    const path = shape.vertices.map(
-      ([x, y]) => `${(x + 0.5) * 100}% ${(1 - y) * 100}%`,
-    )
-    $('piece-icon').style.setProperty(
-      '--piece-path',
-      `polygon(${path.join(', ')})`,
-    )
-  }
+  if (today.status === 'build') showPiece(today.block)
 
   const latest = $('latest')
   const entry = community.history[0]
@@ -267,6 +330,12 @@ function updateHud(community = today?.community) {
     latest.textContent = 'The yard is open'
     delete latest.dataset.outcome
   }
+}
+
+function showOffset(element: HTMLElement, precision?: DropPrecision) {
+  const offset = precision?.offsetPercent
+  element.hidden = offset == null
+  element.textContent = offset == null ? '' : `${offset}% off center`
 }
 
 function resultText(result: Result): [string, string] {
@@ -327,11 +396,7 @@ function showResult(moveFocus = true) {
   $('outcome').textContent = precision?.grade ?? title
   $('result-label').textContent =
     precision?.grade === 'MISS' ? title : 'Your daily drop'
-  const offset = $('precision')
-  const offsetPercent = precision?.offsetPercent
-  offset.hidden = offsetPercent == null
-  offset.textContent =
-    offsetPercent == null ? '' : `${offsetPercent}% off center`
+  showOffset($('precision'), precision)
   $('score').textContent = score
   $('score').setAttribute('aria-label', `Height change: ${score}`)
   const fallen = result.fallen.map(row => `@${row.owner}`)
@@ -373,7 +438,7 @@ function updateWind(strength: number) {
     $('wind-arrow').textContent = direction
 }
 
-function land({outcome, precision}: Result) {
+function land({outcome, precision}: DropAnimation['result']) {
   const perfect = precision?.grade === 'PERFECT'
   aim.toggleAttribute('data-perfect', perfect)
   $('aim-label').textContent = perfect
@@ -398,9 +463,9 @@ function render(now: number) {
   const dt = Math.min(50, now - (previousFrame ?? now - 16))
   previousFrame = now
 
-  if (phase === 'play' && today?.status === 'build') {
+  if (phase === 'play') {
     visibleX = craneX(now - startedAt)
-    const target = today.target
+    const target = currentSwing()?.target
     const inZone = Boolean(
       target && visibleX >= target[0] && visibleX <= target[1],
     )
@@ -415,12 +480,22 @@ function render(now: number) {
     drop.lastFrame = now
     if (!drop.landed && drop.age >= IMPACT) {
       drop.landed = true
-      land(drop.today.result)
+      land(drop.result)
     }
-    if (drop.age >= DROP_DURATION[drop.today.result.outcome]) {
-      today = drop.today
+    if (drop.age >= DROP_DURATION[drop.result.outcome]) {
+      const finished = drop
       drop = null
-      showResult()
+      if (finished.kind === 'daily') {
+        today = finished.today
+        showResult()
+      } else if (practice) {
+        practice.stack = finished.stack
+        const grade = $('practice-grade')
+        grade.textContent = finished.result.precision.grade
+        showOffset($('practice-offset'), finished.result.precision)
+        setPhase('result')
+        grade.focus({preventScroll: true})
+      }
     }
   }
 
@@ -433,11 +508,18 @@ function render(now: number) {
     updateWind(wind)
 
   const targetFocus =
-    phase === 'start' ? 0.72 : phase === 'play' || phase === 'drop' ? 1 : 0
+    phase === 'start'
+      ? 0.72
+      : phase === 'play' || phase === 'drop' || practice
+        ? 1
+        : 0
   focus += (targetFocus - focus) * Math.min(1, dt / 80)
   if (reduced || Math.abs(targetFocus - focus) < 0.004) focus = targetFocus
   draw({
-    today,
+    stack: practice?.stack ?? today?.community,
+    playerId: practice?.swing.block.id ?? today?.player?.id,
+    swing: currentSwing(),
+    practicing: practice !== null,
     phase,
     focus,
     x: visibleX,
@@ -479,15 +561,32 @@ async function releaseBlock() {
   sound.wake('release')
   const x = visibleX
   setPhase('drop')
+  if (practice) {
+    const {block} = practice.swing
+    drop = {
+      kind: 'practice',
+      lastFrame: performance.now(),
+      age: 0,
+      landed: false,
+      before: practiceBase,
+      block,
+      ...practiceDrop(block, x),
+    }
+    $('aim-label').textContent = 'Block away…'
+    return
+  }
+
   try {
     const response = await submitResult({x})
     if (response.status === 'submitted') {
       drop = {
+        kind: 'daily',
         lastFrame: performance.now(),
         age: 0,
         landed: false,
         before: response.before,
         block: response.block,
+        result: response.today.result,
         today: response.today,
       }
       updateHud(response.before)
@@ -537,29 +636,33 @@ function copyWithSelection(input: HTMLTextAreaElement) {
 async function share(event: MouseEvent) {
   if (today?.status !== 'played' || shareBusy || posted) return
   shareBusy = true
+  updateWarmUpButton()
   setAction(copyOnly ? 'Copying…' : 'Posting…', '↗', true)
   try {
-    if (!copyOnly && (await canRunAsUser(event))) {
-      const response = await postReceipt()
-      if (response.status === 'posted') {
-        posted = true
-        today.shared = true
-        if (game.dataset.phase === 'result') {
-          setAction('Posted to comments', '✓', true)
-          action.dataset.copied = ''
-          feedback('Your result is in the comments.')
+    try {
+      if (!copyOnly && (await canRunAsUser(event))) {
+        const response = await postReceipt()
+        if (response.status === 'posted') {
+          posted = true
+          today.shared = true
+          if (game.dataset.phase === 'result') {
+            setAction('Posted to comments', '✓', true)
+            action.dataset.copied = ''
+            feedback('Your result is in the comments.')
+          }
+          return
         }
-        return
       }
+    } catch {
+      // Permission errors and Reddit failures use the same copy fallback.
     }
-  } catch {
-    // Permission errors and Reddit failures use the same copy fallback.
+    copyOnly = true
+    shareInput.value = resultShareText(today.date, today.result)
+    await copyReceipt()
   } finally {
     shareBusy = false
+    updateWarmUpButton()
   }
-  copyOnly = true
-  shareInput.value = resultShareText(today.date, today.result)
-  await copyReceipt()
 }
 
 async function copyReceipt() {
@@ -600,20 +703,33 @@ soundButton.addEventListener('click', () => {
 })
 refreshSoundButton()
 
+warmUpButton.addEventListener('click', () => {
+  if (practice) {
+    practice = null
+    drop = null
+    delete game.dataset.mode
+    warmUpButton.textContent = 'Warm-up'
+    updateHud()
+    setPhase(homePhase())
+    warmUpButton.focus({preventScroll: true})
+  } else {
+    startPractice('start')
+    action.focus({preventScroll: true})
+  }
+})
+
 action.addEventListener('click', event => {
   if (phase === 'start') {
     sound.wake('start')
     setPhase('play')
   } else if (phase === 'play') void releaseBlock()
-  else if (phase === 'result') void share(event)
-  else if (phase === 'tour') {
-    const back =
-      today?.status === 'played'
-        ? 'result'
-        : today?.status === 'build'
-          ? 'start'
-          : 'observe'
-    setPhase(back)
+  else if (phase === 'result') {
+    if (practice) {
+      sound.wake('start')
+      startPractice('play')
+    } else void share(event)
+  } else if (phase === 'tour') {
+    setPhase(homePhase())
     $('tour-open').focus({preventScroll: true})
   } else if (phase === 'observe') {
     if (today?.status === 'guest') showLoginPrompt()
@@ -671,6 +787,7 @@ tourScroll.addEventListener('lostpointercapture', () => {
 async function openNextTower() {
   if (navigating) return
   navigating = true
+  updateWarmUpButton()
   try {
     const next = await getNextTower()
     if (next.url) navigateTo(next.url)
@@ -679,6 +796,7 @@ async function openNextTower() {
     feedback('Couldn’t open the new tower. Try again.')
   } finally {
     navigating = false
+    updateWarmUpButton()
   }
 }
 

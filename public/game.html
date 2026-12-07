@@ -38,12 +38,15 @@
       <section class="stage" id="stage" aria-label="Tower construction site">
         <canvas id="yard" aria-hidden="true"></canvas>
         <div class="hud" id="hud" hidden>
-          <div class="hud-height">
+          <div class="hud-height" id="hud-height">
             <span class="hud-label" id="height-label">Shared tower</span>
             <strong><span id="height">–</span><small> m</small></strong>
           </div>
+          <p class="practice-badge" id="practice-badge" hidden>
+            Warm-up · doesn't count
+          </p>
           <div class="hud-side" id="hud-side">
-            <p class="crew-count">
+            <p class="crew-count" id="crew-count">
               <strong id="builders">–</strong
               ><span id="builder-label">builders</span>
             </p>
@@ -118,11 +121,28 @@
               <p class="manifest-value" id="piece-name"></p>
             </div>
           </div>
-          <div class="latest">
+          <div class="latest" id="latest-drop">
             <p class="label">Last drop</p>
             <p class="manifest-value" id="latest"></p>
           </div>
         </div>
+
+        <section
+          class="practice-result"
+          id="practice-result"
+          aria-labelledby="practice-grade"
+          hidden
+        >
+          <p class="label">Practice result</p>
+          <h2
+            id="practice-grade"
+            tabindex="-1"
+            aria-describedby="practice-offset"
+          >
+            Drop result
+          </h2>
+          <p class="precision" id="practice-offset" hidden></p>
+        </section>
 
         <section class="receipt" id="receipt" aria-labelledby="outcome" hidden>
           <div class="receipt-head">
@@ -175,10 +195,19 @@
           <ul class="history-list" id="history-list"></ul>
         </section>
 
-        <button class="action" id="action" type="button" hidden disabled>
-          <span id="action-text">Opening the site…</span>
-          <span class="action-icon" id="action-icon" aria-hidden="true"></span>
-        </button>
+        <div class="actions">
+          <button class="action" id="action" type="button" hidden disabled>
+            <span id="action-text">Opening the site…</span>
+            <span
+              class="action-icon"
+              id="action-icon"
+              aria-hidden="true"
+            ></span>
+          </button>
+          <button class="warm-up" id="warm-up" type="button" hidden>
+            Warm-up
+          </button>
+        </div>
         <textarea
           id="manual-share"
           class="manual-share"

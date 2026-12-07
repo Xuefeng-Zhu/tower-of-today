@@ -19,7 +19,14 @@ const foundation = generateFoundation(date)
 const piece = playerBlock(date, builder)
 
 test('piece geometry and the stone foundation are seeded by date', () => {
-  assert.deepEqual(playerBlock(date, builder), piece)
+  assert.deepEqual(piece, {
+    shape: 'chamfer',
+    width: 55,
+    height: 15,
+    tone: 5,
+    id: builder.id,
+    owner: builder.name,
+  })
   assert.notDeepEqual(playerBlock('2026-12-08', builder), piece)
   assert.deepEqual(generateFoundation(date), foundation)
   assert.equal(towerHeight(foundation), 16)

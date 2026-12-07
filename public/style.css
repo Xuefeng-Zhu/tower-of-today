@@ -237,6 +237,28 @@ h1 span {
   gap: 4px;
 }
 
+.practice-badge {
+  margin: 0;
+  padding: 6px 9px;
+  border: 1px dashed #a4bbb4;
+  border-radius: 5px;
+  background: #203b3e;
+  color: #f1f5e9;
+  font: 750 12px / 1.2 var(--mono);
+}
+
+[data-mode='practice'] .stage canvas {
+  filter: saturate(0.48);
+}
+
+[data-mode='practice'] .stage::after {
+  position: absolute;
+  inset: 4px;
+  border: 1px dashed #a4bbb466;
+  pointer-events: none;
+  content: '';
+}
+
 .hud-label,
 .wind,
 .label {
@@ -493,6 +515,28 @@ h1 span {
   padding-left: 4px;
 }
 
+.actions {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.warm-up {
+  flex-shrink: 0;
+  min-height: 47px;
+  padding: 0 11px;
+  border: 1px dashed #6b8179;
+  border-radius: 7px;
+  background: #e8ece2;
+  color: #28463e;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.warm-up:disabled {
+  opacity: 0.6;
+}
+
 .action {
   display: flex;
   align-items: center;
@@ -527,6 +571,18 @@ h1 span {
 }
 .action[data-copied] {
   background: #deebc5;
+}
+
+[data-mode='practice'] .workbench {
+  background: #e4e9df;
+}
+
+[data-mode='practice'] .action {
+  background: #c7dbcd;
+}
+
+[data-mode='practice'][data-phase='drop'] .action {
+  background: #d9e2d7;
 }
 
 .action-icon {
@@ -564,6 +620,19 @@ h1 span {
 }
 .receipt h2:focus {
   outline: none;
+}
+
+.practice-result {
+  min-height: 57px;
+  padding: 8px 0;
+}
+
+.practice-result h2 {
+  margin: 0;
+  font-size: 23px;
+  font-weight: 900;
+  letter-spacing: -0.042em;
+  line-height: 1.03;
 }
 
 :where([data-grade='PERFECT']) .receipt h2 {
@@ -816,6 +885,10 @@ h1 span {
   }
   .action[data-copied]:hover {
     background: #e7efd6;
+  }
+  .warm-up:not(:disabled):hover,
+  [data-mode='practice'] .action:not(:disabled):hover {
+    background: #d7e5d9;
   }
   .sound:hover,
   .fallen-more:hover {
