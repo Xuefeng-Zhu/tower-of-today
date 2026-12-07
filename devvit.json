@@ -4,10 +4,19 @@
   "post": {
     "entrypoints": {
       "default": {
-        "entry": "splash.html"
+        "entry": "splash.html",
+        "height": "regular",
+        "styles": {
+          "backgroundColor": "#f3ecdaff",
+          "backgroundColorDark": "#f3ecdaff"
+        }
       },
       "game": {
-        "entry": "game.html"
+        "entry": "game.html",
+        "styles": {
+          "backgroundColor": "#0b2029ff",
+          "backgroundColorDark": "#0b2029ff"
+        }
       }
     }
   },
@@ -15,10 +24,11 @@
   "menu": {
     "items": [
       {
-        "label": "[daily-tower] New Post",
-        "description": "Create a new daily-tower post.",
+        "label": "Open today’s Daily Tower",
+        "description": "Create today’s tower or open the existing post.",
         "location": "subreddit",
-        "endpoint": "/internal/on/menu/new-post"
+        "endpoint": "/internal/on/menu/new-post",
+        "forUserType": "moderator"
       }
     ]
   },
@@ -27,5 +37,21 @@
   },
   "scripts": {
     "dev": "npm run watch"
+  },
+  "permissions": {
+    "redis": true,
+    "reddit": {
+      "enable": true,
+      "scope": "user",
+      "asUser": ["SUBMIT_COMMENT"]
+    }
+  },
+  "scheduler": {
+    "tasks": {
+      "daily-post": {
+        "endpoint": "/internal/scheduler/daily-post",
+        "cron": "0 0 * * *"
+      }
+    }
   }
 }

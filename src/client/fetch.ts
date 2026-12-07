@@ -1,58 +1,28 @@
 import {
+  type DropInput,
+  type DropResponse,
   Endpoint,
-  type GetCounterRsp,
-  type IncCounterReq,
-  type IncCounterRsp,
+  type NextTower,
+  type Preview,
+  type ShareResponse,
+  type Today,
 } from '../shared/api.ts'
 
-export async function fetchGetCounter(): Promise<GetCounterRsp | undefined> {
-  let rsp
-  try {
-    rsp = await fetch(Endpoint.GetCounter, {
-      headers: {Accept: 'application/json'},
-    })
-  } catch (err) {
-    const msg = `HTTP error: ${err instanceof Error ? err.message : err}`
-    console.error(msg)
-    return
-  }
-
-  if (!rsp.ok) {
-    const text = await rsp.text().catch(() => '')
-    const err = `HTTP status ${rsp.status}: ${rsp.statusText}; ${text}`
-    console.error(err)
-    return
-  }
-
-  return (await rsp.json()) as GetCounterRsp
+async function request<T>(endpoint: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(endpoint, init)
+  if (!response.ok)
+    throw new Error(`Daily Tower request returned ${response.status}`)
+  return response.json()
 }
 
-export async function fetchIncCounter(
-  amount: number,
-): Promise<IncCounterRsp | undefined> {
-  const req: IncCounterReq = {amount}
-  let rsp
-  try {
-    rsp = await fetch(Endpoint.IncCounter, {
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-      },
-      method: 'POST',
-      body: JSON.stringify(req),
-    })
-  } catch (err) {
-    const msg = `HTTP error: ${err instanceof Error ? err.message : err}`
-    console.error(msg)
-    return
-  }
-
-  if (!rsp.ok) {
-    const text = await rsp.text().catch(() => '')
-    const err = `HTTP status ${rsp.status}: ${rsp.statusText}; ${text}`
-    console.error(err)
-    return
-  }
-
-  return (await rsp.json()) as IncCounterRsp
-}
+export const getPreview = () => request<Preview>(Endpoint.Preview)
+export const getToday = () => request<Today>(Endpoint.Today)
+export const getNextTower = () => request<NextTower>(Endpoint.Next)
+export const postReceipt = () =>
+  request<ShareResponse>(Endpoint.Share, {method: 'POST'})
+export const submitResult = (drop: DropInput) =>
+  request<DropResponse>(Endpoint.Drop, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(drop),
+  })
