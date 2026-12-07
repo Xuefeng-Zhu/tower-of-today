@@ -74,6 +74,61 @@ test('a drop with no stable bracket has no center offset', () => {
   })
 })
 
+test('the bracket tightens evenly with height and stops at the mobile floor', () => {
+  const centered: Block = {
+    ...piece,
+    shape: 'keystone',
+    x: 0,
+    width: 76,
+    height: 16,
+  }
+  const stack = (count: number) => [
+    ...foundation,
+    ...Array.from({length: count}, (_, index) => ({
+      ...centered,
+      id: `crew-${index}`,
+    })),
+  ]
+  assert.deepEqual(landingWindow(stack(1), piece), [-36, 35])
+  assert.deepEqual(landingWindow(stack(2), piece), [-34, 33])
+  assert.deepEqual(landingWindow(stack(4), piece), [-31, 30])
+
+  const tall = stack(20)
+  const window = landingWindow(tall, piece)
+  assert.deepEqual(window, [-15, 14])
+  assert.deepEqual(landingWindow(stack(35), piece), window)
+  for (const edge of window) {
+    const placed = resolveDrop(tall, piece, edge)
+    assert.equal(placed.outcome, 'placed')
+    assert.deepEqual(placed.precision, {grade: 'CLOSE', offsetPercent: 100})
+
+    const direction = Math.sign(edge)
+    const outside = edge + direction
+    assert.equal(resolveDrop(stack(1), piece, outside).outcome, 'placed')
+    const slipped = resolveDrop(tall, piece, outside)
+    assert.equal(slipped.outcome, 'slipped')
+    assert.equal(slipped.precision.grade, 'MISS')
+    assert.equal(slipped.direction, direction)
+    assert.deepEqual(slipped.tower, tall)
+    assert.deepEqual(slipped.fallen, [])
+  }
+})
+
+test('the floor preserves an existing tower with a narrower safe bracket', () => {
+  const block: Block = {
+    ...piece,
+    shape: 'keystone',
+    x: 21,
+    width: 76,
+    height: 16,
+  }
+  const tower = [...foundation, block, {...block, id: 't2_bob', x: 56}]
+  assert.equal(firstUnstable(tower), null)
+  assert.deepEqual(landingWindow(tower, piece), [19, 41])
+  assert.equal(resolveDrop(tower, piece, 19).outcome, 'placed')
+  assert.equal(resolveDrop(tower, piece, 41).outcome, 'placed')
+})
+
 test('an overloaded joint drops real builders while preserving the anchored foundation', () => {
   const crown: Block = {
     shape: 'keystone',

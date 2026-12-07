@@ -91,11 +91,15 @@ function feedback(message = '') {
 function updateAim(inZone: boolean) {
   ready = inZone
   aim.dataset.ready = String(inZone)
+  const hint =
+    phase === 'start'
+      ? 'Drop inside the bracket. It tightens as the tower grows.'
+      : 'Drop when the arrow is in the bracket'
   $('aim-label').textContent = inZone
     ? 'In the zone · Drop now'
     : today?.status === 'build' && !today.target
       ? 'Aim where the block can find support'
-      : 'Drop when the arrow is in the bracket'
+      : hint
 }
 
 function updateCountdown() {

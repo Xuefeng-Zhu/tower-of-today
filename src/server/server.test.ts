@@ -290,6 +290,25 @@ test('concurrent builders both play against the Redis tower at their commit', as
   assert.equal(preview.height, late.today.community.height)
 })
 
+test('the live drop uses the same tightened bracket shown to the builder', async () => {
+  const first = await drop(0)
+  assert.equal(first.status, 'submitted')
+  const today: Today = await (
+    await request(Endpoint.Today, {user: 'bob'})
+  ).json()
+  assert.equal(today.status, 'build')
+  assert.deepEqual(today.target, [-16, 14])
+
+  const outside = await drop(today.target[0] - 1, 'bob')
+  assert.equal(outside.status, 'submitted')
+  assert.equal(outside.today.result.outcome, 'slipped')
+  assert.deepEqual(outside.today.result.precision, {
+    grade: 'MISS',
+    offsetPercent: 107,
+  })
+  assert.deepEqual(outside.today.community.tower, today.community.tower)
+})
+
 test('duplicate requests return the saved receipt and cannot count twice', async () => {
   overlapDrops = true
   const results = await Promise.all([drop(0), drop(102)])

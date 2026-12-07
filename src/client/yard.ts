@@ -467,8 +467,8 @@ function guide(
     ready ? 2 : 1,
   )
   ctx.setLineDash([])
-  const a = pixelX(left) - 2
-  const b = pixelX(right) + 2
+  const a = pixelX(left)
+  const b = pixelX(right)
   ctx.fillStyle = ready ? '#e0f1a84f' : '#e0f1a826'
   ctx.fillRect(a, y - 13, b - a, 12)
   if (hint) {

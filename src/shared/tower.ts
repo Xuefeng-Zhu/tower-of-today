@@ -1,5 +1,7 @@
 export const TRAVEL = 102
 export const CRANE_PERIOD = 4400
+const FOUNDATION_HEIGHT = 16
+const MIN_BRACKET_WIDTH = 28
 
 type Point = [number, number]
 type Vertices = [Point, ...Point[]]
@@ -150,7 +152,7 @@ export function generateFoundation(date: string): Block[] {
     {
       shape: 'keystone',
       width: 90,
-      height: 8,
+      height: FOUNDATION_HEIGHT / 2,
       tone: tones[0],
       id: 'foundation-base',
       owner: null,
@@ -159,7 +161,7 @@ export function generateFoundation(date: string): Block[] {
     {
       shape: 'keystone',
       width: 83,
-      height: 8,
+      height: FOUNDATION_HEIGHT / 2,
       tone: tones[1],
       id: 'foundation-cap',
       owner: null,
@@ -259,7 +261,16 @@ export function landingWindow(
     left ??= x
     right = x
   }
-  return left === null ? null : [left, right]
+  if (left === null) return null
+
+  // Trim both sides equally and keep any physically safe window below the floor.
+  const builtHeight = Math.max(0, towerHeight(tower) - FOUNDATION_HEIGHT)
+  const maxTrim = Math.max(
+    0,
+    Math.floor((right - left - MIN_BRACKET_WIDTH) / 2),
+  )
+  const trim = Math.min(Math.floor(builtHeight / 10), maxTrim)
+  return [left + trim, right - trim]
 }
 
 function gradeDrop(
@@ -284,8 +295,22 @@ export function resolveDrop(
   x: number,
 ): Drop {
   const block: Block = {...piece, x}
-  const placement = resolvePlacement(tower, block)
-  const precision = gradeDrop(landingWindow(tower, piece), x, placement.outcome)
+  const target = landingWindow(tower, piece)
+  let placement = resolvePlacement(tower, block)
+  if (
+    placement.outcome === 'placed' &&
+    target &&
+    (x < target[0] || x > target[1])
+  ) {
+    // A balanced block outside the ranked bracket slips without breaking older joints.
+    placement = {
+      outcome: 'slipped',
+      tower,
+      fallen: [],
+      direction: x < target[0] ? -1 : 1,
+    }
+  }
+  const precision = gradeDrop(target, x, placement.outcome)
   if (precision.grade !== 'MISS') block.grade = precision.grade
   return {...placement, precision}
 }
