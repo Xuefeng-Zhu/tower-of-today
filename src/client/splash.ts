@@ -1,0 +1,71 @@
+import {requestExpandedMode} from '@devvit/web/client'
+import {dayStart, type Preview} from '../shared/api.ts'
+import {getPreview} from './fetch.ts'
+import {drawPreview} from './yard.ts'
+
+function element<T extends HTMLElement = HTMLElement>(selector: string): T {
+  const node = document.querySelector<T>(selector)
+  if (!node) throw new Error(`Missing splash element: ${selector}`)
+  return node
+}
+
+const button = element<HTMLButtonElement>('#start-btn')
+const label = element<HTMLElement>('#start-label')
+const date = element<HTMLTimeElement>('#splash-date')
+const stats = element<HTMLDListElement>('#splash-stats')
+const note = element<HTMLElement>('#splash-note')
+const canvas = element<HTMLCanvasElement>('#splash-yard')
+const formatDate = new Intl.DateTimeFormat('en', {
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC',
+})
+let preview: Preview | undefined
+
+function redraw() {
+  drawPreview(canvas, preview?.crown ?? [])
+}
+
+async function refresh() {
+  try {
+    preview = await getPreview()
+    date.dateTime = preview.date
+    date.textContent = `${formatDate.format(dayStart(preview.date))} UTC`
+    element<HTMLElement>('#splash-edition').hidden = true
+    element<HTMLElement>('#splash-height').textContent =
+      `${(preview.height / 10).toFixed(1)} m`
+    element<HTMLElement>('#splash-builders').textContent = String(
+      preview.builders,
+    )
+    stats.hidden = false
+    label.textContent = preview.played
+      ? 'See your result'
+      : !preview.open || !preview.signedIn
+        ? 'Tour tower'
+        : 'Add your block'
+    note.textContent = !preview.open
+      ? 'This tower has closed for drops.'
+      : !preview.signedIn
+        ? 'Log in to build. The tour is open to everyone.'
+        : preview.builders <= 2
+          ? 'Be one of the first builders today.'
+          : ''
+    note.hidden = !note.textContent
+    redraw()
+  } catch {
+    if (!preview) {
+      label.textContent = 'Open tower'
+      note.textContent = 'Live stats are unavailable.'
+    }
+  } finally {
+    button.disabled = false
+  }
+}
+
+button.addEventListener('click', event => {
+  requestExpandedMode(event, 'game', {title: 'Daily Tower'})
+})
+
+new ResizeObserver(redraw).observe(canvas)
+window.addEventListener('focus', () => void refresh())
+void refresh()

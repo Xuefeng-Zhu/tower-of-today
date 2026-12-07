@@ -1,0 +1,182 @@
+import type {IncomingMessage, ServerResponse} from 'node:http'
+import {context, reddit, redis, type TaskResponse} from '@devvit/web/server'
+import type {T3, TriggerResponse, UiResponse} from '@devvit/web/shared'
+import {
+  Endpoint,
+  type ErrorRsp,
+  type NextTower,
+  resultShareText,
+  type ShareResponse,
+  utcDate,
+} from '../shared/api.ts'
+import {type Builder, TRAVEL} from '../shared/tower.ts'
+import {getPreview, getReceipt, getToday, shareKey, submitDrop} from './db.ts'
+import {createDailyPost, getDailyPost} from './posts.ts'
+
+export async function onReq(
+  req: IncomingMessage,
+  rsp: ServerResponse,
+): Promise<void> {
+  try {
+    await route(req, rsp)
+  } catch (error) {
+    console.error('Daily Tower request failed', {
+      method: req.method,
+      url: req.url,
+      error,
+    })
+    if (!rsp.headersSent) fail(rsp, 500, 'The yard is temporarily unavailable.')
+  }
+}
+
+async function route(req: IncomingMessage, rsp: ServerResponse): Promise<void> {
+  const path = req.url?.split('?', 1)[0]
+  switch (`${req.method} ${path}`) {
+    case `GET ${Endpoint.Preview}`: {
+      const postId = context.postId
+      const preview = postId && (await getPreview(postId, context.userId))
+      if (!preview) return fail(rsp, 404, 'Tower not found.')
+      return writeJson(rsp, preview)
+    }
+    case `GET ${Endpoint.Today}`: {
+      const postId = context.postId
+      const today = postId && (await getToday(postId, await currentBuilder()))
+      if (!today) return fail(rsp, 404, 'Tower not found.')
+      return writeJson(rsp, today)
+    }
+    case `POST ${Endpoint.Drop}`: {
+      const postId = context.postId
+      if (!postId) return fail(rsp, 404, 'Tower not found.')
+      const player = await currentBuilder()
+      if (!player) return fail(rsp, 401, 'Log in to build.')
+      const x = await readAim(req)
+      if (x === null) return fail(rsp, 400, 'Invalid drop position.')
+      const response = await submitDrop(postId, player, x)
+      if (!response) return fail(rsp, 404, 'Tower not found.')
+      return writeJson(rsp, response)
+    }
+    case `POST ${Endpoint.Share}`: {
+      const {postId, userId} = context
+      if (!postId) return fail(rsp, 404, 'Tower not found.')
+      if (!userId) return fail(rsp, 401, 'Log in to post your result.')
+      return writeJson<ShareResponse>(rsp, await shareReceipt(postId, userId))
+    }
+    case `GET ${Endpoint.Next}`: {
+      const post = await getDailyPost(utcDate())
+      return writeJson<NextTower>(rsp, {
+        url: post?.id !== context.postId ? (post?.url ?? null) : null,
+      })
+    }
+    case `POST ${Endpoint.OnMenuNewPost}`: {
+      const post = await createDailyPost()
+      if (!post) {
+        return writeJson<UiResponse>(rsp, {
+          showToast: {text: 'Today’s tower is opening. Try again in a moment.'},
+        })
+      }
+      return writeJson<UiResponse>(rsp, {
+        showToast: {text: 'Today’s tower is open.', appearance: 'success'},
+        navigateTo: post.url,
+      })
+    }
+    case `POST ${Endpoint.OnAppInstall}`:
+      await createDailyPost()
+      return writeJson<TriggerResponse>(rsp, {})
+    case `POST ${Endpoint.OnDailyPost}`:
+      await createDailyPost()
+      return writeJson<TaskResponse>(rsp, {status: 'ok'})
+    default:
+      return fail(rsp, 404, 'Not found.')
+  }
+}
+
+async function currentBuilder(): Promise<Builder | null> {
+  const {userId, username} = context
+  if (!userId) return null
+  const name = username ?? (await reddit.getCurrentUsername())
+  return name ? {id: userId, name} : null
+}
+
+async function shareReceipt(
+  postId: T3,
+  userId: string,
+): Promise<ShareResponse> {
+  const receipt = await getReceipt(postId, userId)
+  if (!receipt) return {status: 'copy'}
+
+  const key = shareKey(postId, userId)
+  const claimed = await redis.set(key, 'posting', {
+    nx: true,
+    expiration: new Date(Date.now() + 45_000),
+  })
+  if (!claimed)
+    return {status: (await redis.get(key)) === 'posted' ? 'posted' : 'copy'}
+
+  let posted = false
+  try {
+    const comment = await reddit.submitComment({
+      id: postId,
+      text: resultShareText(receipt.date, receipt.result),
+      runAs: 'USER',
+    })
+    const matches = comment.authorId
+      ? comment.authorId === userId
+      : Boolean(
+          context.username &&
+            comment.authorName.toLowerCase() === context.username.toLowerCase(),
+        )
+    if (!matches) {
+      // Some unapproved Devvit builds fall back to posting as the app.
+      await comment.delete()
+      return {status: 'copy'}
+    }
+    posted = true
+    await redis.set(key, 'posted')
+    return {status: 'posted'}
+  } catch (error) {
+    console.error('Daily Tower could not post a receipt', {postId, error})
+    return {status: posted ? 'posted' : 'copy'}
+  } finally {
+    if (!posted) await redis.del(key).catch(() => {})
+  }
+}
+
+async function readAim(req: IncomingMessage): Promise<number | null> {
+  const chunks: Buffer[] = []
+  let bytes = 0
+  for await (const chunk of req) {
+    bytes += chunk.length
+    if (bytes <= 128) chunks.push(chunk)
+  }
+  if (bytes > 128) return null
+  try {
+    const input: unknown = JSON.parse(Buffer.concat(chunks).toString())
+    if (
+      !input ||
+      typeof input !== 'object' ||
+      !('x' in input) ||
+      Object.keys(input).length !== 1
+    )
+      return null
+    const {x} = input
+    return typeof x === 'number' && Number.isInteger(x) && Math.abs(x) <= TRAVEL
+      ? x || 0
+      : null
+  } catch {
+    return null
+  }
+}
+
+function fail(rsp: ServerResponse, status: number, error: string) {
+  writeJson<ErrorRsp>(rsp, {error}, status)
+}
+
+function writeJson<T>(rsp: ServerResponse, json: T, status = 200): void {
+  const body = JSON.stringify(json)
+  rsp.writeHead(status, {
+    'Content-Length': Buffer.byteLength(body),
+    'Content-Type': 'application/json',
+    'Cache-Control': 'no-store',
+  })
+  rsp.end(body)
+}

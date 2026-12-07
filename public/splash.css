@@ -1,0 +1,103 @@
+body.splash {
+  display: block;
+  background: var(--paper);
+  min-width: 0;
+}
+
+.splash-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(92px, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: clamp(8px, 3vw, 16px);
+  height: 100dvh;
+  max-width: 690px;
+  margin: auto;
+  padding: clamp(10px, 3vw, 22px);
+}
+
+.splash-copy {
+  align-self: center;
+}
+
+.splash .edition {
+  font-size: clamp(9px, 2.4vw, 10px);
+}
+
+.splash .edition time {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.splash h1 {
+  font-size: clamp(30px, 9vw, 64px);
+  margin-top: 7px;
+  line-height: 0.94;
+}
+
+.splash-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 13px 0 0;
+}
+
+.splash-stats dt {
+  color: var(--muted);
+  font: 750 9px / 1.15 var(--mono);
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+}
+
+.splash-stats dd {
+  margin: 2px 0 0;
+  font-size: clamp(18px, 5vw, 28px);
+  font-weight: 850;
+  letter-spacing: -0.045em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.splash-note {
+  margin: 9px 0 0;
+  max-width: 23ch;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 660;
+  line-height: 1.2;
+}
+
+.splash-yard {
+  place-self: stretch;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  max-height: 240px;
+  border-radius: 8px;
+  background: var(--blueprint);
+}
+
+.splash .action {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+@media (max-height: 200px) {
+  .splash-card {
+    padding-block: 8px;
+  }
+  .splash h1 {
+    font-size: clamp(27px, 8vw, 36px);
+    margin-top: 4px;
+  }
+  .splash-stats {
+    margin-top: 6px;
+  }
+  .splash-note {
+    margin-top: 3px;
+    font-size: 11px;
+  }
+  .splash .action {
+    min-height: 44px;
+  }
+}

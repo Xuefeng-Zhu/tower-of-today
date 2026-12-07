@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    >
+    <meta name="theme-color" content="#f3ecda">
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="./style.css">
+    <title>Daily Tower</title>
+    <script type="module" src="./game.js"></script>
+  </head>
+  <body>
+    <main class="game" id="game" data-phase="loading">
+      <header class="masthead">
+        <div class="brand">
+          <div class="edition">
+            <i class="site-mark" aria-hidden="true"></i>
+            <span>One block a day</span>
+            <time id="date"></time>
+          </div>
+          <h1>Daily Tower<span aria-hidden="true">.</span></h1>
+        </div>
+        <button
+          class="sound"
+          id="sound"
+          type="button"
+          aria-label="Mute sound"
+          aria-pressed="false"
+          title="Mute sound"
+        >
+          <span class="speaker" aria-hidden="true"></span>
+        </button>
+      </header>
+
+      <section class="stage" id="stage" aria-label="Tower construction site">
+        <canvas id="yard" aria-hidden="true"></canvas>
+        <div class="hud" id="hud" hidden>
+          <div class="hud-height">
+            <span class="hud-label" id="height-label">Shared tower</span>
+            <strong><span id="height">–</span><small> m</small></strong>
+          </div>
+          <div class="hud-side" id="hud-side">
+            <p class="crew-count">
+              <strong id="builders">–</strong
+              ><span id="builder-label">builders</span>
+            </p>
+            <p class="wind" id="wind" aria-hidden="true">
+              <span>Wind</span><span id="wind-arrow">→</span>
+              <span class="wind-bars"><i></i><i></i><i></i></span>
+            </p>
+          </div>
+          <button class="field-button" id="tour-open" type="button" hidden>
+            Tour tower <span aria-hidden="true">↕</span>
+          </button>
+          <div class="tour-controls" id="tour-controls" hidden>
+            <button
+              class="field-button"
+              id="tour-top"
+              type="button"
+              aria-label="Go to tower crown"
+            >
+              Top <span aria-hidden="true">↑</span>
+            </button>
+            <button
+              class="field-button"
+              id="tour-base"
+              type="button"
+              aria-label="Go to tower base"
+            >
+              Base <span aria-hidden="true">↓</span>
+            </button>
+          </div>
+        </div>
+
+        <p class="site-status" id="site-status" role="status">
+          Opening today’s tower…
+        </p>
+        <div class="aim" id="aim" hidden>
+          <span class="aim-bracket" aria-hidden="true"></span>
+          <span id="aim-label"></span>
+        </div>
+
+        <section
+          class="tour-scroll"
+          id="tour-scroll"
+          aria-label="Scroll through the tower"
+          aria-describedby="tour-help"
+          hidden
+        >
+          <div id="tour-track" class="tour-track">
+            <p class="sr-only" id="tour-help">
+              Scroll down from the crown to the foundation. The blocks below are
+              listed from highest to lowest.
+            </p>
+            <ol class="sr-only" id="tour-owners"></ol>
+          </div>
+        </section>
+        <p
+          class="tour-position"
+          id="tour-position"
+          aria-hidden="true"
+          hidden
+        ></p>
+      </section>
+
+      <footer class="workbench">
+        <p class="early-site" id="early-site" hidden>
+          Be one of the first builders today.
+        </p>
+        <div class="manifest" id="manifest" hidden>
+          <div class="piece">
+            <span class="piece-icon" id="piece-icon" aria-hidden="true"></span>
+            <div>
+              <p class="label">Your block</p>
+              <p class="manifest-value" id="piece-name"></p>
+            </div>
+          </div>
+          <div class="latest">
+            <p class="label">Last drop</p>
+            <p class="manifest-value" id="latest"></p>
+          </div>
+        </div>
+
+        <section class="receipt" id="receipt" aria-labelledby="outcome" hidden>
+          <div class="receipt-head">
+            <div>
+              <p class="label" id="result-label">Your daily drop</p>
+              <h2 id="outcome" tabindex="-1">Drop result</h2>
+            </div>
+            <p class="score" id="score"></p>
+          </div>
+          <div class="fallen-row" id="fallen-row" hidden>
+            <p class="fallen" id="fallen"></p>
+            <button
+              class="fallen-more"
+              id="fallen-more"
+              type="button"
+              aria-haspopup="dialog"
+              aria-controls="fallen-dialog"
+              hidden
+            ></button>
+          </div>
+          <dl class="receipt-stats">
+            <div>
+              <dt>Community</dt>
+              <dd id="result-builders"></dd>
+            </div>
+            <div>
+              <dt>Your streak</dt>
+              <dd id="result-streak"></dd>
+            </div>
+          </dl>
+        </section>
+
+        <section
+          class="history"
+          id="history"
+          aria-labelledby="history-heading"
+          hidden
+        >
+          <h2 id="history-heading">Today’s build log</h2>
+          <p class="empty-log" id="empty-log" hidden>
+            The first drop will appear here.
+          </p>
+          <ul class="history-list" id="history-list"></ul>
+        </section>
+
+        <button class="action" id="action" type="button" hidden disabled>
+          <span id="action-text">Opening the site…</span>
+          <span class="action-icon" id="action-icon" aria-hidden="true"></span>
+        </button>
+        <textarea
+          id="manual-share"
+          class="manual-share"
+          rows="3"
+          readonly
+          hidden
+          aria-label="Result text to copy"
+        ></textarea>
+        <p id="feedback" class="feedback" role="status" hidden></p>
+        <div class="next" id="next" hidden>
+          <span>Next tower <small>· Midnight UTC</small></span>
+          <time id="countdown">–</time>
+          <button type="button" id="next-tower" hidden>
+            Open new tower <span aria-hidden="true">→</span>
+          </button>
+        </div>
+      </footer>
+      <dialog
+        class="fallen-dialog"
+        id="fallen-dialog"
+        aria-labelledby="fallen-title"
+      >
+        <header>
+          <h2 id="fallen-title">Fallen blocks</h2>
+          <form method="dialog">
+            <button class="fallen-more" type="submit">Close</button>
+          </form>
+        </header>
+        <ul id="fallen-owners"></ul>
+      </dialog>
+      <p id="announcement" class="sr-only" aria-live="polite"></p>
+    </main>
+  </body>
+</html>

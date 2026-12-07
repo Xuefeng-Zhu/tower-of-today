@@ -1,0 +1,263 @@
+export const TRAVEL = 102
+export const CRANE_PERIOD = 4400
+
+type Point = [number, number]
+type Vertices = [Point, ...Point[]]
+export type LandingWindow = [number, number]
+
+const shapeVertices = {
+  keystone: [
+    [-0.3, 0],
+    [0.38, 0],
+    [0.5, 1],
+    [-0.5, 1],
+  ],
+  dogleg: [
+    [-0.33, 0],
+    [0.5, 0],
+    [0.5, 0.52],
+    [0.18, 1],
+    [-0.5, 1],
+    [-0.5, 0.52],
+  ],
+  chamfer: [
+    [-0.3, 0],
+    [0.42, 0],
+    [0.5, 0.35],
+    [0.29, 1],
+    [-0.34, 1],
+    [-0.5, 0.48],
+  ],
+  wing: [
+    [-0.45, 0],
+    [0.22, 0],
+    [0.5, 0.65],
+    [0.5, 1],
+    [-0.31, 1],
+    [-0.5, 0.4],
+  ],
+  notch: [
+    [-0.47, 0],
+    [0.44, 0],
+    [0.44, 0.44],
+    [0.24, 0.44],
+    [0.24, 0.72],
+    [0.5, 0.72],
+    [0.5, 1],
+    [-0.42, 1],
+  ],
+} satisfies Record<string, Vertices>
+
+type ShapeId = keyof typeof shapeVertices
+
+function shape(name: string, vertices: Vertices) {
+  let twiceArea = 0
+  let centroidSum = 0
+  for (const [index, [x, y]] of vertices.entries()) {
+    const [nextX, nextY] = vertices[index + 1] ?? vertices[0]
+    const cross = x * nextY - nextX * y
+    twiceArea += cross
+    centroidSum += (x + nextX) * cross
+  }
+  function edge(y: number): [number, number] {
+    const points = vertices.filter(point => point[1] === y).map(([x]) => x)
+    return [Math.min(...points), Math.max(...points)]
+  }
+  return {
+    name,
+    vertices,
+    bottom: edge(0),
+    top: edge(1),
+    area: twiceArea / 2,
+    center: centroidSum / (3 * twiceArea),
+  }
+}
+
+export const SHAPES = {
+  keystone: shape('Keystone', shapeVertices.keystone),
+  dogleg: shape('Dogleg', shapeVertices.dogleg),
+  chamfer: shape('Chamfer', shapeVertices.chamfer),
+  wing: shape('Wing', shapeVertices.wing),
+  notch: shape('Notch', shapeVertices.notch),
+}
+
+const SHAPE_IDS = ['keystone', 'dogleg', 'chamfer', 'wing', 'notch'] as const
+export type Material = 0 | 1 | 2 | 3 | 4 | 5
+const MATERIALS = [0, 1, 2, 3, 4, 5] as const
+
+export type Builder = {id: string; name: string}
+export type Piece = {
+  shape: ShapeId
+  width: number
+  height: number
+  tone: Material
+  id: string
+  owner: string | null
+}
+export type Block = Piece & {x: number}
+export type Outcome = 'placed' | 'missed' | 'slipped' | 'toppled'
+type Direction = -1 | 0 | 1
+export type Drop = {
+  outcome: Outcome
+  tower: readonly Block[]
+  fallen: readonly Block[]
+  direction: Direction
+}
+
+function seededRandom(seed: string) {
+  let state = 2166136261
+  for (const char of seed) {
+    state = Math.imul(state ^ char.charCodeAt(0), 16777619)
+  }
+  return () => {
+    state = (state + 0x6d2b79f5) | 0
+    let value = Math.imul(state ^ (state >>> 15), state | 1)
+    value ^= value + Math.imul(value ^ (value >>> 7), value | 61)
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+function integer(random: () => number, min: number, max: number) {
+  return min + Math.floor(random() * (max - min + 1))
+}
+
+export function playerBlock(date: string, player: Builder): Piece {
+  const random = seededRandom(`tower:v1:piece:${date}:${player.id}`)
+  const width = integer(random, 49, 76)
+  const height = integer(random, 11, 16)
+  // Keep the POC's piece geometry and use its palette for the rest of the crew.
+  const shapeId =
+    SHAPE_IDS[integer(random, 0, SHAPE_IDS.length - 1)] ?? SHAPE_IDS[0]
+  return {
+    shape: shapeId,
+    width,
+    height,
+    tone: MATERIALS[integer(random, 0, MATERIALS.length - 1)] ?? MATERIALS[0],
+    id: player.id,
+    owner: player.name,
+  }
+}
+
+export function generateFoundation(date: string): Block[] {
+  const random = seededRandom(`tower:v1:crew:${date}`)
+  const tones = random() < 0.5 ? ([1, 5] as const) : ([5, 1] as const)
+  return [
+    {
+      shape: 'keystone',
+      width: 90,
+      height: 8,
+      tone: tones[0],
+      id: 'foundation-base',
+      owner: null,
+      x: 0,
+    },
+    {
+      shape: 'keystone',
+      width: 83,
+      height: 8,
+      tone: tones[1],
+      id: 'foundation-cap',
+      owner: null,
+      x: 0,
+    },
+  ]
+}
+
+export function craneX(elapsedMs: number) {
+  const angle = Math.PI * 2 * (elapsedMs / CRANE_PERIOD - 0.25)
+  return Math.round(TRAVEL * Math.sin(angle)) || 0
+}
+
+export function towerHeight(tower: readonly Block[]) {
+  return tower.reduce((height, block) => height + block.height, 0)
+}
+
+function bearing(block: Block, edge: 'bottom' | 'top'): [number, number] {
+  const [left, right] = SHAPES[block.shape][edge]
+  return [block.x + left * block.width, block.x + right * block.width]
+}
+
+function contact(support: Block | undefined, block: Block): [number, number] {
+  const [bottomLeft, bottomRight] = bearing(block, 'bottom')
+  const [topLeft, topRight] = support ? bearing(support, 'top') : [-53, 53]
+  return [Math.max(bottomLeft, topLeft), Math.min(bottomRight, topRight)]
+}
+
+// Each joint carries the combined mass above it. The lowest failed joint
+// determines which part of the tower breaks away. The stone base is anchored.
+export function firstUnstable(tower: readonly Block[]) {
+  let mass = 0
+  let moment = 0
+  let failed: {index: number; direction: -1 | 1} | null = null
+  for (let index = tower.length - 1; index >= 0; index -= 1) {
+    const block = tower[index]
+    if (!block || block.owner === null) break
+    const shape = SHAPES[block.shape]
+    const weight = shape.area * block.width * block.height
+    mass += weight
+    moment += weight * (block.x + shape.center * block.width)
+
+    const [left, right] = contact(tower[index - 1], block)
+    const center = moment / mass
+    if (center < left + 1 || center > right - 1) {
+      failed = {index, direction: center < (left + right) / 2 ? -1 : 1}
+    }
+  }
+  return failed
+}
+
+export function resolveDrop(
+  tower: readonly Block[],
+  piece: Piece,
+  x: number,
+): Drop {
+  const block = {...piece, x}
+  const support = tower.at(-1)
+  const [left, right] = contact(support, block)
+  if (right - left < 2) {
+    return {
+      outcome: 'missed',
+      tower,
+      fallen: [],
+      direction: x < (support?.x ?? 0) ? -1 : 1,
+    }
+  }
+
+  const loaded = [...tower, block]
+  const failed = firstUnstable(loaded)
+  if (!failed)
+    return {outcome: 'placed', tower: loaded, fallen: [], direction: 0}
+  if (failed.index === tower.length) {
+    return {outcome: 'slipped', tower, fallen: [], direction: failed.direction}
+  }
+
+  // Removing an overhang can expose another weak joint below the break.
+  let cut = failed.index
+  let remaining = tower.slice(0, cut)
+  let underlying = firstUnstable(remaining)
+  while (underlying) {
+    cut = underlying.index
+    remaining = tower.slice(0, cut)
+    underlying = firstUnstable(remaining)
+  }
+  return {
+    outcome: 'toppled',
+    tower: remaining,
+    fallen: tower.slice(cut),
+    direction: failed.direction,
+  }
+}
+
+export function landingWindow(
+  tower: readonly Block[],
+  block: Piece,
+): LandingWindow | null {
+  let left: number | null = null
+  let right = 0
+  for (let x = -TRAVEL; x <= TRAVEL; x += 1) {
+    if (resolveDrop(tower, block, x).outcome !== 'placed') continue
+    left ??= x
+    right = x
+  }
+  return left === null ? null : [left, right]
+}

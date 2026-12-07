@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Daily Tower</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="splash.css">
+    <script src="splash.js" type="module"></script>
+  </head>
+  <body class="splash">
+    <main class="splash-card">
+      <div class="splash-copy">
+        <div class="edition">
+          <i class="site-mark" aria-hidden="true"></i>
+          <time id="splash-date"></time>
+          <span id="splash-edition">One block a day</span>
+        </div>
+        <h1>Daily Tower<span aria-hidden="true">.</span></h1>
+        <dl class="splash-stats" id="splash-stats" hidden>
+          <div>
+            <dt>Tower height</dt>
+            <dd id="splash-height"></dd>
+          </div>
+          <div>
+            <dt>Builders</dt>
+            <dd id="splash-builders"></dd>
+          </div>
+        </dl>
+        <p class="splash-note" id="splash-note" role="status">
+          Opening the yard…
+        </p>
+      </div>
+      <canvas id="splash-yard" class="splash-yard" aria-hidden="true"></canvas>
+      <button id="start-btn" class="action" type="button" disabled>
+        <span id="start-label">Add your block</span>
+        <span aria-hidden="true">→</span>
+      </button>
+    </main>
+  </body>
+</html>
