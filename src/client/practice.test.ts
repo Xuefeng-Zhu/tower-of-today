@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {
   dailyShapeSet,
+  dailyWeather,
   landingWindow,
   resolveDrop,
   towerHeight,
@@ -17,7 +18,7 @@ test('practice deals random pieces against a fresh two-block foundation', () => 
   assert.equal(last.block.shape, 'notch')
   assert.equal(practiceBase.tower.length, 2)
 
-  const landed = practiceDrop(first.block, 0)
+  const landed = practiceDrop(v1Date, first.block, 0)
   assert.equal(landed.stack.tower.length, 3)
   assert.equal(landed.stack.height, practiceBase.height + first.block.height)
   assert.equal(practiceBase.tower.length, 2)
@@ -42,7 +43,7 @@ test('practice uses the shared bracket, grades, offsets and physics', () => {
   for (const {x, grade, offsetPercent} of cases) {
     const {tower, ...result} = resolveDrop(practiceBase.tower, block, x)
     const height = towerHeight(tower)
-    const drop = practiceDrop(block, x)
+    const drop = practiceDrop(v1Date, block, x)
     assert.deepEqual(drop.stack, {tower, height})
     assert.deepEqual(drop.result, {
       ...result,
@@ -66,6 +67,28 @@ test('Warm-up can deal every shape from the post’s daily set', () => {
     assert.equal(block.shape, shape)
     assert.ok(target)
     const x = Math.round((target[0] + target[1]) / 2)
-    assert.equal(practiceDrop(block, x).result.precision.grade, 'PERFECT')
+    assert.equal(
+      practiceDrop(sunday, block, x).result.precision.grade,
+      'PERFECT',
+    )
+  }
+})
+
+test('Warm-up uses the post weather for aiming and landing', () => {
+  for (const date of ['2026-12-10', '2026-12-12', '2026-12-15']) {
+    const {block, target} = practiceSwing(date, () => 0)
+    const weather = dailyWeather(date)
+    assert.deepEqual(target, landingWindow(practiceBase.tower, block, weather))
+    assert.ok(target)
+    const x = Math.round((target[0] + target[1]) / 2)
+    const {tower, ...result} = resolveDrop(
+      practiceBase.tower,
+      block,
+      x,
+      weather,
+    )
+    const practice = practiceDrop(date, block, x)
+    assert.deepEqual(practice.stack.tower, tower)
+    assert.deepEqual(practice.result, {...result, x, delta: block.height})
   }
 })

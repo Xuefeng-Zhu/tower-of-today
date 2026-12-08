@@ -3,6 +3,15 @@ export const CRANE_PERIOD = 4400
 const FOUNDATION_HEIGHT = 16
 const MIN_BRACKET_WIDTH = 28
 const DAILY_SHAPES_START = '2026-12-08'
+const DAILY_FEATURES_START = '2026-12-09'
+
+export function hasDailyFeatures(date: string) {
+  return date >= DAILY_FEATURES_START
+}
+
+export type Weather =
+  | {kind: 'calm' | 'ice' | 'quake'}
+  | {kind: 'wind'; offset: number}
 
 type Point = [number, number]
 type Vertices = [Point, ...Point[]]
@@ -150,7 +159,11 @@ type Placement = {
   fallen: readonly Block[]
   direction: Direction
 }
-export type Drop = Placement & {precision: DropPrecision}
+export type Drop = Placement & {
+  precision: DropPrecision
+  landingX?: number
+  quake?: true
+}
 
 function seededRandom(seed: string) {
   let state = 2166136261
@@ -167,6 +180,27 @@ function seededRandom(seed: string) {
 
 function integer(roll: number, min: number, max: number) {
   return min + Math.floor(roll * (max - min + 1))
+}
+
+export function dailyWeather(date: string): Weather | null {
+  if (!hasDailyFeatures(date)) return null
+  switch (new Date(`${date}T00:00:00Z`).getUTCDay()) {
+    case 2: {
+      const random = seededRandom(`tower:v3:wind:${date}`)
+      const direction = random() < 0.5 ? -1 : 1
+      return {kind: 'wind', offset: direction * integer(random(), 5, 8)}
+    }
+    case 4:
+      return {kind: 'ice'}
+    case 6:
+      return {kind: 'quake'}
+    default:
+      return {kind: 'calm'}
+  }
+}
+
+export function windOffset(weather: Weather | null | undefined) {
+  return weather?.kind === 'wind' ? weather.offset : 0
 }
 
 function pieceVersion(date: string) {
@@ -261,7 +295,10 @@ function contact(support: Block | undefined, block: Block): [number, number] {
 
 // Each joint carries the combined mass above it. The lowest failed joint
 // determines which part of the tower breaks away. The stone base is anchored.
-export function firstUnstable(tower: readonly Block[]) {
+export function firstUnstable(
+  tower: readonly Block[],
+  weather: Weather | null = null,
+) {
   let mass = 0
   let moment = 0
   let failed: {index: number; direction: -1 | 1} | null = null
@@ -275,14 +312,25 @@ export function firstUnstable(tower: readonly Block[]) {
 
     const [left, right] = contact(tower[index - 1], block)
     const center = moment / mass
-    if (center < left + 1 || center > right - 1) {
+    // Ice affects the fresh contact. A quake loads every joint at once.
+    const margin =
+      weather?.kind === 'quake'
+        ? 2.5
+        : weather?.kind === 'ice' && index === tower.length - 1
+          ? 4
+          : 1
+    if (center < left + margin || center > right - margin) {
       failed = {index, direction: center < (left + right) / 2 ? -1 : 1}
     }
   }
   return failed
 }
 
-function resolvePlacement(tower: readonly Block[], block: Block): Placement {
+function resolvePlacement(
+  tower: readonly Block[],
+  block: Block,
+  weather: Weather | null,
+): Placement {
   const support = tower.at(-1)
   const [left, right] = contact(support, block)
   if (right - left < 2) {
@@ -295,7 +343,7 @@ function resolvePlacement(tower: readonly Block[], block: Block): Placement {
   }
 
   const loaded = [...tower, block]
-  const failed = firstUnstable(loaded)
+  const failed = firstUnstable(loaded, weather)
   if (!failed)
     return {outcome: 'placed', tower: loaded, fallen: [], direction: 0}
   if (failed.index === tower.length) {
@@ -305,11 +353,12 @@ function resolvePlacement(tower: readonly Block[], block: Block): Placement {
   // Removing an overhang can expose another weak joint below the break.
   let cut = failed.index
   let remaining = tower.slice(0, cut)
-  let underlying = firstUnstable(remaining)
+  const aftershock = weather?.kind === 'quake' ? weather : null
+  let underlying = firstUnstable(remaining, aftershock)
   while (underlying) {
     cut = underlying.index
     remaining = tower.slice(0, cut)
-    underlying = firstUnstable(remaining)
+    underlying = firstUnstable(remaining, aftershock)
   }
   return {
     outcome: 'toppled',
@@ -322,11 +371,17 @@ function resolvePlacement(tower: readonly Block[], block: Block): Placement {
 export function landingWindow(
   tower: readonly Block[],
   block: Piece,
+  weather: Weather | null = null,
 ): LandingWindow | null {
   let left: number | null = null
   let right = 0
+  const offset = windOffset(weather)
   for (let x = -TRAVEL; x <= TRAVEL; x += 1) {
-    if (resolvePlacement(tower, {...block, x}).outcome !== 'placed') continue
+    if (
+      resolvePlacement(tower, {...block, x: x + offset}, weather).outcome !==
+      'placed'
+    )
+      continue
     left ??= x
     right = x
   }
@@ -362,10 +417,12 @@ export function resolveDrop(
   tower: readonly Block[],
   piece: Piece,
   x: number,
+  weather: Weather | null = null,
 ): Drop {
-  const block: Block = {...piece, x}
-  const target = landingWindow(tower, piece)
-  let placement = resolvePlacement(tower, block)
+  const offset = windOffset(weather)
+  const block: Block = {...piece, x: offset ? x + offset : x}
+  const target = landingWindow(tower, piece, weather)
+  let placement = resolvePlacement(tower, block, weather)
   if (
     placement.outcome === 'placed' &&
     target &&
@@ -381,5 +438,12 @@ export function resolveDrop(
   }
   const precision = gradeDrop(target, x, placement.outcome)
   if (precision.grade !== 'MISS') block.grade = precision.grade
-  return {...placement, precision}
+  return {
+    ...placement,
+    precision,
+    ...(offset ? {landingX: block.x} : {}),
+    ...(weather?.kind === 'quake' && placement.outcome !== 'missed'
+      ? {quake: true}
+      : {}),
+  }
 }

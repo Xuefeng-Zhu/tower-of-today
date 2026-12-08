@@ -54,6 +54,7 @@
               <span>Wind</span><span id="wind-arrow">→</span>
               <span class="wind-bars"><i></i><i></i><i></i></span>
             </p>
+            <p class="weather" id="weather" hidden></p>
           </div>
           <button class="field-button" id="tour-open" type="button" hidden>
             Tour tower <span aria-hidden="true">↕</span>
@@ -151,7 +152,7 @@
               <h2
                 id="outcome"
                 tabindex="-1"
-                aria-describedby="result-label precision receipt-shapes"
+                aria-describedby="result-label precision receipt-shapes receipt-weather"
               >
                 Drop result
               </h2>
@@ -160,6 +161,7 @@
             <p class="score" id="score"></p>
           </div>
           <p class="receipt-shapes" id="receipt-shapes" hidden></p>
+          <p class="receipt-shapes" id="receipt-weather" hidden></p>
           <div class="fallen-row" id="fallen-row" hidden>
             <p class="fallen" id="fallen"></p>
             <button

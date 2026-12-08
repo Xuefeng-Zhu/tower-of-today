@@ -6,8 +6,9 @@ import type {
   LandingWindow,
   Outcome,
   Piece,
+  Weather,
 } from './tower.ts'
-import {dailyShapeSet, SHAPES} from './tower.ts'
+import {dailyShapeSet, dailyWeather, SHAPES} from './tower.ts'
 
 export const DAY_MS = 86_400_000
 
@@ -42,6 +43,8 @@ export type Result = {
   fallen: ReadonlyArray<Pick<Block, 'id' | 'owner'>>
   streak: number
   precision?: DropPrecision
+  landingX?: number
+  quake?: true
 }
 
 export type Preview = Pick<Community, 'height' | 'builders'> & {
@@ -50,9 +53,15 @@ export type Preview = Pick<Community, 'height' | 'builders'> & {
   signedIn: boolean
   played: boolean
   crown: readonly Block[]
+  weather?: Weather
 }
 
-type TowerView = {date: string; closesAt: number; community: Community}
+type TowerView = {
+  date: string
+  closesAt: number
+  community: Community
+  weather?: Weather
+}
 export type Today = TowerView &
   (
     | {
@@ -82,6 +91,33 @@ export function dailyShapesLine(date: string): string {
     : ''
 }
 
+export function weatherLabel(weather: Weather): string {
+  switch (weather.kind) {
+    case 'wind':
+      return `Wind ${weather.offset < 0 ? '←' : '→'} ${Math.abs(weather.offset) / 10} m`
+    case 'ice':
+      return 'Ice'
+    case 'quake':
+      return 'Quake'
+    default:
+      return 'Calm'
+  }
+}
+
+export function weatherLegend(weather: Weather): string {
+  const label = weatherLabel(weather)
+  switch (weather.kind) {
+    case 'wind':
+      return `${label} · Lead against the drift`
+    case 'ice':
+      return `${label} · Slippery landings`
+    case 'quake':
+      return `${label} · Joints shake on impact`
+    default:
+      return `${label} · Normal landings`
+  }
+}
+
 export function resultShareText(date: string, result: Result): string {
   // Keep the receipt free of drop positions, fallen builders and tower details.
   const symbol = result.delta > 0 ? '▲' : result.delta < 0 ? '▼' : '◇'
@@ -90,7 +126,10 @@ export function resultShareText(date: string, result: Result): string {
   const grade = result.precision ? ` · ${result.precision.grade}` : ''
   const shapes = dailyShapesLine(date)
   const summary = `Daily Tower · ${date}\n${symbol} ${sign}${score} m${grade} · ${result.streak}-day streak`
-  return shapes ? `${summary}\n${shapes}` : summary
+  const weather = dailyWeather(date)
+  return [summary, shapes, weather && weatherLabel(weather)]
+    .filter(Boolean)
+    .join('\n')
 }
 
 export const Endpoint = {

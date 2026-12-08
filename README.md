@@ -4,12 +4,14 @@ One Reddit post holds one community tower for one UTC day. Start the crane and d
 
 Starting December 8, 2026 UTC, each tower deals pieces from a daily set of two or three shapes. Look for the shape names on the post and your receipt. Monday starts with steady pieces, and the sets get trickier toward Sunday. Select **Warm-up** to try pieces from that day's set on a fresh foundation without spending your ranked drop.
 
+Starting December 9, 2026 UTC, the post also shows its daily weather. On Tuesday, lead against the wind using the direction and drift distance on the crane screen. On Thursday, ice makes off-center blocks more likely to slip. On Saturday, a quake shakes the tower after contact. Other days are calm. Warm-up uses the same weather, and ranked receipts and comments include it.
+
 Select **Post to comments** on your receipt to share your score and streak without revealing the drop position or whose blocks fell. If Reddit declines permission or fails to post, the game copies the receipt or selects the text for manual copying. The speaker button remembers your preference in the browser, and the game respects reduced motion.
 
 ## Architecture
 
 - `public/splash.html` is the inline post view. It fetches the height, builder count, and a small crown preview, then opens `public/game.html` in Devvit’s expanded mode on click.
-- `src/client` contains the POC’s Canvas 2D renderer, crane timing, sound, tour, and receipt. It submits the horizontal aim as `{x}` and animates the server’s result using the pre-drop tower returned with it.
+- `src/client` contains the POC’s Canvas 2D renderer, crane timing, sound, tour, and receipt. It submits the horizontal aim as `{x}` and animates the server’s result using the pre-drop tower and resolved landing position returned with it.
 - `src/shared/tower.ts` computes piece geometry, contact, stability, and collapses in decimeters. The UTC date and Reddit user ID seed the assigned piece. The date also sets the blue and slate tones of the two anchored foundation blocks. The foundation starts with zero builders.
 - `src/server` uses the post and user supplied by Reddit. It checks that the post is open, watches the tower, receipt, and streak keys, and resolves the drop against the current tower. If another drop commits first, it rereads and recalculates before retrying. Tower changes, the four-entry build log, the receipt, and the streak commit together. Repeated requests return the saved receipt. Past posts remain available to tour.
 - The midnight job, install trigger, and **Open today’s Daily Tower** moderator action all use the same publication routine. Editions start at 1 and advance with UTC calendar days. A Redis lease coordinates creation, and a retry checks for a recent post with the expected title and post data if the prior publish stalled. [Devvit scheduler](https://developers.reddit.com/docs/capabilities/server/scheduler) · [Custom posts](https://developers.reddit.com/docs/capabilities/creating_custom_post)

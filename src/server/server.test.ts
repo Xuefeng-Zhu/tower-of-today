@@ -14,7 +14,14 @@ import {
   type ShareResponse,
   type Today,
 } from '../shared/api.ts'
-import {dailyShapeSet, resolveDrop, SHAPES} from '../shared/tower.ts'
+import {
+  dailyShapeSet,
+  generateFoundation,
+  landingWindow,
+  playerBlock,
+  resolveDrop,
+  SHAPES,
+} from '../shared/tower.ts'
 import {initialTower} from './db.ts'
 import {onReq} from './server.ts'
 
@@ -488,9 +495,100 @@ test('a ranked drop and its shared receipt use the post’s daily shapes', async
   assert.equal(share.status, 'posted')
   const comment = comments[0]
   assert.ok(comment && 'text' in comment)
+  assert.ok(
+    comment.text
+      .split('\n')
+      .includes(
+        `Daily shapes · ${shapes.map(id => SHAPES[id].name).join(' · ')}`,
+      ),
+  )
+})
+
+test('the server commits wind drift using the post date and returns the landing position', async () => {
+  const date = '2026-12-15'
+  setValues(initialTower(postId, date))
+  mock.timers.setTime(Date.parse(`${date}T10:00:00Z`))
+  const today: Today = await (await request(Endpoint.Today)).json()
+  assert.equal(today.status, 'build')
+  assert.deepEqual(today.weather, {kind: 'wind', offset: 7})
+  const calm = landingWindow(today.community.tower, today.block)
+  assert.ok(calm)
+  assert.deepEqual(
+    today.target,
+    calm.map(x => x - 7),
+  )
+  const x = Math.round((calm[0] + calm[1]) / 2) - 7
+  const submitted = await drop(x)
+  assert.equal(submitted.status, 'submitted')
+  assert.equal(submitted.today.result.x, x)
+  assert.equal(submitted.today.result.landingX, x + 7)
+  assert.equal(submitted.today.result.outcome, 'placed')
+  assert.equal(submitted.today.community.tower.at(-1)?.x, x + 7)
+  const repeated = await drop(0)
+  assert.equal(repeated.status, 'already-played')
+  assert.deepEqual(repeated.today.result, submitted.today.result)
+
+  const preview: Preview = await (await request(Endpoint.Preview)).json()
+  assert.deepEqual(preview.weather, today.weather)
+  await request(Endpoint.Share, {method: 'POST'})
+  const comment = comments[0]
+  assert.ok(comment && 'text' in comment)
+  assert.match(comment.text, /Wind → 0\.7 m/)
+})
+
+test('December 8 uses the original ranked flow, tower state and shared receipt', async () => {
+  const date = '2026-12-08'
+  setValues(initialTower(postId, date))
+  mock.timers.setTime(Date.parse(`${date}T10:00:00Z`))
+  const foundation = generateFoundation(date)
+  const piece = playerBlock(date, {id: alice, name: 'Alice'})
+  const today: Today = await (await request(Endpoint.Today)).json()
+  assert.equal(today.status, 'build')
+  assert.equal(today.weather, undefined)
+  assert.deepEqual(today.block, piece)
+  assert.deepEqual(today.target, landingWindow(foundation, piece))
+  const submitted = await drop(0)
+  assert.equal(submitted.status, 'submitted')
+  const expected = resolveDrop(foundation, piece, 0)
+  assert.deepEqual(submitted.today.result, {
+    outcome: expected.outcome,
+    precision: expected.precision,
+    x: 0,
+    direction: expected.direction,
+    delta: piece.height,
+    fallen: [],
+    streak: 1,
+  })
+  assert.deepEqual(submitted.today.community, {
+    tower: expected.tower,
+    height: 16 + piece.height,
+    builders: 1,
+    dropped: 0,
+    history: [
+      {owner: 'Alice', outcome: 'placed', delta: piece.height, fallen: 0},
+    ],
+  })
+  const preview: Preview = await (await request(Endpoint.Preview)).json()
+  assert.deepEqual(preview, {
+    date,
+    height: 16 + piece.height,
+    builders: 1,
+    open: true,
+    signedIn: true,
+    played: true,
+    crown: expected.tower,
+  })
+  await request(Endpoint.Share, {method: 'POST'})
+  const comment = comments[0]
+  const shapes = dailyShapeSet(date)
+  assert.ok(comment && 'text' in comment && shapes)
   assert.equal(
-    comment.text.split('\n').at(-1),
-    `Daily shapes · ${shapes.map(id => SHAPES[id].name).join(' · ')}`,
+    comment.text,
+    [
+      `Daily Tower · ${date}`,
+      `▲ +${(piece.height / 10).toFixed(1)} m · ${expected.precision.grade} · 1-day streak`,
+      `Daily shapes · ${shapes.map(id => SHAPES[id].name).join(' · ')}`,
+    ].join('\n'),
   )
 })
 

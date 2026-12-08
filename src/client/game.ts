@@ -7,12 +7,15 @@ import {
   type Result,
   resultShareText,
   type Today,
+  weatherLabel,
+  weatherLegend,
 } from '../shared/api.ts'
 import {
   craneX,
   type DropPrecision,
   type Piece,
   SHAPES,
+  windOffset,
 } from '../shared/tower.ts'
 import {getNextTower, getToday, postReceipt, submitResult} from './fetch.ts'
 import {practiceBase, practiceDrop, practiceSwing} from './practice.ts'
@@ -36,6 +39,7 @@ const stage = $('stage')
 const action = $<HTMLButtonElement>('action')
 const warmUpButton = $<HTMLButtonElement>('warm-up')
 const aim = $('aim')
+const weatherHud = $('weather')
 const tourScroll = $('tour-scroll')
 const soundButton = $('sound')
 const sound = createSound()
@@ -138,9 +142,11 @@ function updateAim(inZone: boolean) {
   ready = inZone
   aim.dataset.ready = String(inZone)
   const hint =
-    phase === 'start' && !practice
-      ? 'Drop inside the bracket. It tightens as the tower grows.'
-      : 'Drop when the arrow is in the bracket'
+    today?.weather?.kind === 'wind'
+      ? 'Aim the drift marker inside the bracket'
+      : phase === 'start' && !practice
+        ? 'Drop inside the bracket. It tightens as the tower grows.'
+        : 'Drop when the arrow is in the bracket'
   $('aim-label').textContent = inZone
     ? 'In the zone · Drop now'
     : !currentSwing()?.target
@@ -207,7 +213,9 @@ function setPhase(next: Phase) {
   $('hud-height').hidden = practicing
   $('practice-badge').hidden = !practicing
   $('crew-count').hidden = practicing
-  $('wind').hidden = !usingCrane
+  $('wind').hidden = !usingCrane || !!today?.weather
+  weatherHud.hidden = !usingCrane || !today?.weather
+  weatherHud.textContent = today?.weather ? weatherLegend(today.weather) : ''
   $('tour-open').hidden = !canTour
   $('early-site').hidden =
     practicing ||
@@ -220,6 +228,7 @@ function setPhase(next: Phase) {
   $('tour-position').hidden = !touring
   aim.hidden = !usingCrane
   delete aim.dataset.perfect
+  delete aim.dataset.quake
   $('next').hidden = !result
   $('manual-share').hidden = true
   feedback()
@@ -401,6 +410,9 @@ function showResult(moveFocus = true) {
   const shapes = $('receipt-shapes')
   shapes.textContent = dailyShapesLine(today.date)
   shapes.hidden = !shapes.textContent
+  const weather = $('receipt-weather')
+  weather.textContent = today.weather ? weatherLabel(today.weather) : ''
+  weather.hidden = !weather.textContent
   $('score').textContent = score
   $('score').setAttribute('aria-label', `Height change: ${score}`)
   const fallen = result.fallen.map(row => `@${row.owner}`)
@@ -442,12 +454,13 @@ function updateWind(strength: number) {
     $('wind-arrow').textContent = direction
 }
 
-function land({outcome, precision}: DropAnimation['result']) {
+function land({outcome, precision, quake}: DropAnimation['result']) {
   const perfect = precision?.grade === 'PERFECT'
   aim.toggleAttribute('data-perfect', perfect)
-  $('aim-label').textContent = perfect
-    ? 'Perfect landing!'
-    : IMPACT_LABEL[outcome]
+  aim.toggleAttribute('data-quake', !!quake)
+  const label = perfect ? 'Perfect landing!' : IMPACT_LABEL[outcome]
+  $('aim-label').textContent = quake ? `Quake · ${label}` : label
+  if (quake) $('announcement').textContent = `Quake. ${label}`
   sound.play(perfect ? 'perfect' : outcome)
   if (
     !reducedMotion.matches &&
@@ -505,10 +518,13 @@ function render(now: number) {
 
   const idle = phase === 'start' ? Math.min(now - idleSince, IDLE_DURATION) : 0
   const clock = phase === 'start' ? idle : now - startedAt
-  const wind = reduced
-    ? 0.31
-    : Math.sin(clock / 1010 + 0.7) * 0.77 + Math.sin(clock / 431) * 0.22
-  if (phase === 'start' || phase === 'play' || phase === 'drop')
+  const weather = today?.weather
+  const wind = weather
+    ? windOffset(weather) / 10
+    : reduced
+      ? 0.31
+      : Math.sin(clock / 1010 + 0.7) * 0.77 + Math.sin(clock / 431) * 0.22
+  if (!weather && (phase === 'start' || phase === 'play' || phase === 'drop'))
     updateWind(wind)
 
   const targetFocus =
@@ -530,6 +546,7 @@ function render(now: number) {
     drop,
     reduced,
     wind,
+    weather,
     clock,
     tourOffset,
   })
@@ -565,7 +582,7 @@ async function releaseBlock() {
   sound.wake('release')
   const x = visibleX
   setPhase('drop')
-  if (practice) {
+  if (practice && today) {
     const {block} = practice.swing
     drop = {
       kind: 'practice',
@@ -574,7 +591,7 @@ async function releaseBlock() {
       landed: false,
       before: practiceBase,
       block,
-      ...practiceDrop(block, x),
+      ...practiceDrop(today.date, block, x),
     }
     $('aim-label').textContent = 'Block away…'
     return

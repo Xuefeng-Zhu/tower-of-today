@@ -5,6 +5,8 @@ import {
   type Piece,
   SHAPES,
   TRAVEL,
+  type Weather,
+  windOffset,
 } from '../shared/tower.ts'
 
 type Point = [number, number]
@@ -28,7 +30,14 @@ export type DropAnimation = {
   block: Piece
   result: Pick<
     Result,
-    'x' | 'outcome' | 'direction' | 'delta' | 'fallen' | 'precision'
+    | 'x'
+    | 'landingX'
+    | 'quake'
+    | 'outcome'
+    | 'direction'
+    | 'delta'
+    | 'fallen'
+    | 'precision'
   >
 }
 type Scene = {
@@ -42,6 +51,7 @@ type Scene = {
   drop: DropAnimation | null
   reduced: boolean
   wind: number
+  weather?: Weather
   clock: number
   tourOffset: number
 }
@@ -61,6 +71,8 @@ const MATERIALS = [
   ['#8b9fb7', '#b8cae0', '#576d92'],
 ] as const
 const PLAYER_MATERIAL = [CORAL, '#ffd3ae', '#c86342']
+const ICE_MATERIAL = ['#aed7e7', '#ebfaff', '#688da8']
+const ICE_PLAYER_MATERIAL = ['#c8e7f7', '#f3fcff', '#739db7']
 export const IMPACT = 0.61
 export const TOUR_SCALE = 3.45
 const TOUR_TOP = 84
@@ -133,6 +145,7 @@ function artwork(
   sy: number,
   tilt = 0,
   highlighted = false,
+  frosty = false,
 ) {
   const width = block.width * sx
   const height = block.height * sy
@@ -144,9 +157,13 @@ function artwork(
   ])
   const first = points[0]
   if (!first) return
-  const [front, top, side] = highlighted
-    ? PLAYER_MATERIAL
-    : MATERIALS[block.tone]
+  const [front, top, side] = frosty
+    ? highlighted
+      ? ICE_PLAYER_MATERIAL
+      : ICE_MATERIAL
+    : highlighted
+      ? PLAYER_MATERIAL
+      : MATERIALS[block.tone]
 
   ctx.save()
   ctx.translate(x, y - height / 2)
@@ -457,24 +474,26 @@ function guide(
   target: LandingWindow | null,
   x: number,
   hint: number,
+  offset: number,
 ) {
   if (!target) return
   const [left, right] = target
   const ready = x >= left && x <= right
   const color = ready ? MINT : '#f1ccac'
+  const marker = pixelX(x + offset)
   ctx.setLineDash([3, 4])
   line(
     ctx,
     [
       [pixelX(x), from],
-      [pixelX(x), y - 11],
+      [marker, y - 11],
     ],
     color,
     ready ? 2 : 1,
   )
   ctx.setLineDash([])
-  const a = pixelX(left)
-  const b = pixelX(right)
+  const a = pixelX(left + offset)
+  const b = pixelX(right + offset)
   ctx.fillStyle = ready ? '#e0f1a84f' : '#e0f1a826'
   ctx.fillRect(a, y - 13, b - a, 12)
   if (hint) {
@@ -502,9 +521,9 @@ function guide(
   polygon(
     ctx,
     [
-      [pixelX(x) - 4, y - 20],
-      [pixelX(x) + 4, y - 20],
-      [pixelX(x), y - 14],
+      [marker - 4, y - 20],
+      [marker + 4, y - 20],
+      [marker, y - 14],
     ],
     color,
     null,
@@ -561,6 +580,7 @@ export function createYard(canvas: HTMLCanvasElement) {
     drop,
     reduced,
     wind,
+    weather,
     clock,
     tourOffset,
   }: Scene) => {
@@ -600,6 +620,7 @@ export function createYard(canvas: HTMLCanvasElement) {
     const {tower, height: measuredHeight} = drop?.before ?? stack
     const block = drop?.block ?? swing?.block
     const result = drop?.result
+    const frosty = weather?.kind === 'ice'
     const center = width * 0.47
     const sx = Math.min(1.43, (width - 48) / (2 * TRAVEL + 76))
     const pixelX = (position: number) => center + position * sx
@@ -658,7 +679,13 @@ export function createYard(canvas: HTMLCanvasElement) {
     }
 
     ctx.save()
-    if (wobble && aftermath < 0.23) {
+    if (!reduced && impact && result?.quake && aftermath < 0.33) {
+      const shake = (1 - aftermath / 0.33) * 4
+      ctx.translate(
+        shake * Math.sin(aftermath * 96),
+        shake * Math.sin(aftermath * 68) * 0.4,
+      )
+    } else if (wobble && aftermath < 0.23) {
       const shake = (1 - aftermath / 0.23) * (toppling ? 4 : 1.7)
       ctx.translate(
         shake * Math.cos(aftermath * 82),
@@ -691,7 +718,7 @@ export function createYard(canvas: HTMLCanvasElement) {
         py += 430 * t * t
       }
       if (py < clipTop - 7 || py - row.height * sy > clipBottom + 8) continue
-      artwork(ctx, row, px, py, sx, sy, tilt, you)
+      artwork(ctx, row, px, py, sx, sy, tilt, you, frosty)
 
       const tagY = py - (row.height * sy) / 2
       const tagged = row.owner
@@ -749,7 +776,16 @@ export function createYard(canvas: HTMLCanvasElement) {
         const hint =
           phase === 'start' && !reduced ? 0.5 + 0.5 * Math.sin(clock / 230) : 0
         if (aiming && swing)
-          guide(ctx, pixelX, crownY, cargoY + 3, swing.target, x, hint)
+          guide(
+            ctx,
+            pixelX,
+            crownY,
+            cargoY + 3,
+            swing.target,
+            x,
+            hint,
+            windOffset(weather),
+          )
         line(
           ctx,
           [
@@ -778,15 +814,20 @@ export function createYard(canvas: HTMLCanvasElement) {
           cargoScale,
           reduced ? 0 : wind * 0.07,
           true,
+          frosty,
         )
       }
     }
 
     if (drop && block && result) {
-      const start = pixelX(result.x)
       const fall = reduced
         ? clamp(drop.age / IMPACT, 0, 1)
         : fallProgress(drop.age)
+      const position =
+        result.landingX === undefined
+          ? result.x
+          : result.x + (result.landingX - result.x) * fall
+      const start = pixelX(position)
       const baseY = cargoY + (crownY - cargoY) * fall
       if (!impact || outcome === 'placed') {
         artwork(
@@ -798,6 +839,7 @@ export function createYard(canvas: HTMLCanvasElement) {
           cargoScale + (sy - cargoScale) * fall,
           wobble,
           true,
+          frosty,
         )
       } else if (!reduced) {
         const t = toppling ? collapseAge : slipAge
@@ -811,6 +853,7 @@ export function createYard(canvas: HTMLCanvasElement) {
           sy,
           direction * (t * 3.8 + (toppling ? aftermath * 0.6 : 0)),
           true,
+          frosty,
         )
       }
       if (outcome !== 'missed' && !reduced) {
@@ -832,6 +875,7 @@ export function createYard(canvas: HTMLCanvasElement) {
 export function drawPreview(
   canvas: HTMLCanvasElement,
   crown: readonly Block[],
+  frosty = false,
 ) {
   const ctx = canvas.getContext('2d')
   const width = canvas.clientWidth
@@ -852,7 +896,7 @@ export function drawPreview(
   if (crown[0]?.id === 'foundation-base')
     foundation(ctx, width, center, bottom, sx)
   for (const block of crown) {
-    artwork(ctx, block, center + block.x * sx, bottom, sx, sy)
+    artwork(ctx, block, center + block.x * sx, bottom, sx, sy, 0, false, frosty)
     bottom -= block.height * sy
   }
   crane(ctx, width, 18, null)

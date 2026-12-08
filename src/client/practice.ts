@@ -1,5 +1,6 @@
 import {
   type Block,
+  dailyWeather,
   generateFoundation,
   landingWindow,
   type Piece,
@@ -13,11 +14,16 @@ export const practiceBase = {tower: foundation, height: towerHeight(foundation)}
 
 export function practiceSwing(date: string, random = Math.random) {
   const block = {...randomPiece(date, random), id: 'warm-up', owner: 'Warm-up'}
-  return {block, target: landingWindow(foundation, block)}
+  return {block, target: landingWindow(foundation, block, dailyWeather(date))}
 }
 
-export function practiceDrop(block: Piece, x: number) {
-  const {tower, ...result} = resolveDrop(foundation, block, x)
+export function practiceDrop(date: string, block: Piece, x: number) {
+  const {tower, ...result} = resolveDrop(
+    foundation,
+    block,
+    x,
+    dailyWeather(date),
+  )
   const height = towerHeight(tower)
   return {
     stack: {tower, height},

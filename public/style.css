@@ -292,6 +292,13 @@ h1 span {
   gap: 4px;
 }
 
+.weather {
+  margin: 0;
+  color: #ddede7;
+  font: 700 11px / 1.2 var(--display);
+  text-align: right;
+}
+
 .crew-count,
 .wind {
   display: flex;
@@ -408,6 +415,11 @@ h1 span {
   border-color: #ffd470;
   background: #ffd470;
   color: var(--ink);
+}
+
+.aim[data-quake] {
+  border-color: #ffd470;
+  box-shadow: 0 0 0 2px #ffd47050;
 }
 
 [data-phase='drop'] .aim-bracket {

@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
 import {test} from 'node:test'
 import {
   type Block,
   CRANE_PERIOD,
   craneX,
   dailyShapeSet,
+  dailyWeather,
   firstUnstable,
   generateFoundation,
   landingWindow,
@@ -50,6 +52,86 @@ test('December 7 and earlier retain their v1 seeds and geometry', () => {
   assert.equal(craneX(0), -TRAVEL)
   assert.equal(craneX(CRANE_PERIOD / 2), TRAVEL)
   assert.equal(craneX(CRANE_PERIOD), -TRAVEL)
+})
+
+test('legacy pieces, brackets and complete drops match 2b7951d through December 8', () => {
+  const hash = createHash('sha256')
+  for (const date of [
+    '2026-12-01',
+    '2026-12-03',
+    '2026-12-05',
+    '2026-12-07',
+    '2026-12-08',
+  ]) {
+    let stack: readonly Block[] = generateFoundation(date)
+    const weather = dailyWeather(date)
+    assert.equal(weather, null)
+    for (let index = 0; index < 96; index += 1) {
+      const piece = playerBlock(date, {id: `legacy-${index}`, name: 'Builder'})
+      const target = landingWindow(stack, piece, weather)
+      const center = target
+        ? (target[0] + target[1]) / 2
+        : (stack.at(-1)?.x ?? 0)
+      const x = Math.round(center) + ((index * 17) % 61) - 30
+      const result = resolveDrop(stack, piece, x, weather)
+      hash.update(JSON.stringify([piece, target, result]))
+      stack = result.tower
+    }
+  }
+  assert.equal(
+    hash.digest('hex'),
+    'c821a9f93e8dfcd5173d420e24f7e645434a5fc67bcb743bcd965e95a47bdf7a',
+  )
+})
+
+test('weather follows UTC weekdays and Tuesday drift is seeded by date', () => {
+  const kinds = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
+  const expected = ['calm', 'calm', 'wind', 'calm', 'ice', 'calm', 'quake']
+  for (let offset = 0; offset < 70; offset += 1) {
+    const day = new Date(Date.UTC(2026, 11, 9 + offset))
+    const date = day.toISOString().slice(0, 10)
+    const weather = dailyWeather(date)
+    assert.equal(
+      weather?.kind,
+      expected[day.getUTCDay()],
+      kinds[day.getUTCDay()],
+    )
+    assert.deepEqual(dailyWeather(date), weather)
+    if (weather?.kind === 'wind') {
+      assert.ok(Math.abs(weather.offset) >= 5 && Math.abs(weather.offset) <= 8)
+    }
+  }
+  assert.deepEqual(dailyWeather('2026-12-15'), {kind: 'wind', offset: 7})
+  assert.deepEqual(dailyWeather('2027-01-12'), {kind: 'wind', offset: -6})
+})
+
+test('ice makes a borderline drop slip and quake can break a loaded joint', () => {
+  const sliver: Piece = {...piece, shape: 'sliver', width: 24, height: 24}
+  const hook: Piece = {
+    ...piece,
+    id: 't2_bob',
+    owner: 'Bob',
+    shape: 'hook',
+    width: 60,
+    height: 14,
+  }
+  const calm = dailyWeather('2026-12-09')
+  const ice = dailyWeather('2026-12-10')
+  const quake = dailyWeather('2026-12-12')
+  const borderline = resolveDrop(foundation, sliver, 38, calm)
+  assert.equal(borderline.outcome, 'placed')
+  assert.equal(resolveDrop(foundation, sliver, 38, ice).outcome, 'slipped')
+  assert.equal(resolveDrop(foundation, sliver, 34, ice).outcome, 'placed')
+
+  const stack = borderline.tower
+  assert.equal(resolveDrop(stack, hook, 45, calm).outcome, 'placed')
+  assert.equal(resolveDrop(stack, hook, 45, ice).outcome, 'placed')
+  const shaken = resolveDrop(stack, hook, 45, quake)
+  assert.equal(shaken.outcome, 'toppled')
+  assert.equal(shaken.quake, true)
+  assert.deepEqual(shaken.fallen, stack.slice(2))
+  assert.deepEqual(shaken.tower, foundation)
+  assert.equal(resolveDrop(foundation, sliver, TRAVEL, quake).quake, undefined)
 })
 
 test('the daily set is deterministic and every assigned piece comes from it', () => {

@@ -13,6 +13,7 @@ import {
 } from '../shared/api.ts'
 import {
   type Builder,
+  dailyWeather,
   generateFoundation,
   landingWindow,
   playerBlock,
@@ -59,6 +60,7 @@ export async function getPreview(
   const [date, rawBlocks, rawResult] = await redis.mGet(keys)
   if (!date || !rawBlocks) return null
   const {height, builders, tower}: Community = JSON.parse(rawBlocks)
+  const weather = dailyWeather(date)
   return {
     date,
     height,
@@ -67,6 +69,7 @@ export async function getPreview(
     signedIn: Boolean(userId),
     played: Boolean(rawResult),
     crown: tower.slice(-5),
+    ...(weather ? {weather} : {}),
   }
 }
 
@@ -80,7 +83,13 @@ export async function getToday(
   const [date, rawBlocks, rawResult, shared] = await redis.mGet(keys)
   if (!date || !rawBlocks) return null
   const community: Community = JSON.parse(rawBlocks)
-  const view = {date, closesAt: dayStart(date) + DAY_MS, community}
+  const weather = dailyWeather(date)
+  const view = {
+    date,
+    closesAt: dayStart(date) + DAY_MS,
+    community,
+    ...(weather ? {weather} : {}),
+  }
   if (player && rawResult)
     return {
       status: 'played',
@@ -97,7 +106,7 @@ export async function getToday(
     ...view,
     player,
     block,
-    target: landingWindow(community.tower, block),
+    target: landingWindow(community.tower, block, weather),
   }
 }
 
@@ -124,7 +133,12 @@ export async function submitDrop(
   const streak = streakKey(player.id)
   const shared = shareKey(postId, player.id)
   const block = playerBlock(date, player)
-  const closesAt = dayStart(date) + DAY_MS
+  const weather = dailyWeather(date)
+  const view = {
+    date,
+    closesAt: dayStart(date) + DAY_MS,
+    ...(weather ? {weather} : {}),
+  }
 
   for (let attempt = 0; attempt < 8; attempt += 1) {
     const txn = await redis.watch(blocks, played, streak)
@@ -145,8 +159,7 @@ export async function submitDrop(
           status: 'already-played',
           today: {
             status: 'played',
-            date,
-            closesAt,
+            ...view,
             player,
             community: before,
             result: JSON.parse(rawResult),
@@ -158,12 +171,17 @@ export async function submitDrop(
       if (!isOpen(date) || previous?.date === date) {
         return {
           status: 'closed',
-          today: {status: 'closed', date, closesAt, player, community: before},
+          today: {status: 'closed', ...view, player, community: before},
         }
       }
 
-      const resolved = resolveDrop(before.tower, block, x)
-      const height = towerHeight(resolved.tower)
+      const {tower, landingX, quake, ...resolved} = resolveDrop(
+        before.tower,
+        block,
+        x,
+        weather,
+      )
+      const height = towerHeight(tower)
       const count =
         previous && dayStart(previous.date) + DAY_MS === dayStart(date)
           ? previous.count + 1
@@ -176,6 +194,8 @@ export async function submitDrop(
         delta: height - before.height,
         fallen: resolved.fallen.map(({id, owner}) => ({id, owner})),
         streak: count,
+        ...(landingX === undefined ? {} : {landingX}),
+        ...(quake ? {quake} : {}),
       }
       const entry = {
         owner: player.name,
@@ -184,7 +204,7 @@ export async function submitDrop(
         fallen: result.fallen.length,
       }
       const community: Community = {
-        tower: resolved.tower,
+        tower,
         height,
         builders: before.builders + 1,
         dropped: before.dropped + Number(resolved.outcome !== 'placed'),
@@ -204,8 +224,7 @@ export async function submitDrop(
       if (replies?.length && replies[0] != null) {
         const today: Played = {
           status: 'played',
-          date,
-          closesAt,
+          ...view,
           player,
           community,
           result,

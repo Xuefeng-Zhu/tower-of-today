@@ -1,5 +1,10 @@
 import {requestExpandedMode} from '@devvit/web/client'
-import {dailyShapesLine, dayStart, type Preview} from '../shared/api.ts'
+import {
+  dailyShapesLine,
+  dayStart,
+  type Preview,
+  weatherLegend,
+} from '../shared/api.ts'
 import {getPreview} from './fetch.ts'
 import {drawPreview} from './yard.ts'
 
@@ -14,6 +19,7 @@ const label = element<HTMLElement>('#start-label')
 const date = element<HTMLTimeElement>('#splash-date')
 const stats = element<HTMLDListElement>('#splash-stats')
 const shapes = element<HTMLElement>('#splash-shapes')
+const weather = element<HTMLElement>('#splash-weather')
 const note = element<HTMLElement>('#splash-note')
 const canvas = element<HTMLCanvasElement>('#splash-yard')
 const formatDate = new Intl.DateTimeFormat('en', {
@@ -24,7 +30,7 @@ const formatDate = new Intl.DateTimeFormat('en', {
 let preview: Preview | undefined
 
 function redraw() {
-  drawPreview(canvas, preview?.crown ?? [])
+  drawPreview(canvas, preview?.crown ?? [], preview?.weather?.kind === 'ice')
 }
 
 async function refresh() {
@@ -41,6 +47,8 @@ async function refresh() {
     stats.hidden = false
     shapes.textContent = dailyShapesLine(preview.date)
     shapes.hidden = !shapes.textContent
+    weather.textContent = preview.weather ? weatherLegend(preview.weather) : ''
+    weather.hidden = !weather.textContent
     label.textContent = preview.played
       ? 'See your result'
       : !preview.open || !preview.signedIn
