@@ -645,7 +645,8 @@ h1 span {
 .secondary-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 14px;
+  gap: 8px 14px;
+  align-items: center;
   margin-top: 4px;
 }
 
@@ -678,6 +679,16 @@ h1 span {
   font-weight: 780;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+.text-action.prominent {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--ink);
+  border-radius: 6px;
+  color: var(--ink);
+  font-size: 13px;
+  text-decoration: none;
 }
 
 .text-action:disabled {

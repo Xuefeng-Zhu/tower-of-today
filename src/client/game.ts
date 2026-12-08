@@ -579,6 +579,10 @@ function setPhase(next: Phase) {
     today.result.fallen.length
   )
   $('secondary-actions').hidden = !canTour && warmUpButton.hidden
+  const guestWarmUp = !practicing && today?.status === 'guest'
+  warmUpButton.classList.toggle('prominent', guestWarmUp)
+  if (!practicing)
+    warmUpButton.textContent = guestWarmUp ? 'Try a warm-up swing' : 'Warm-up'
   soundButton.hidden = next === 'play' || next === 'wait' || next === 'drop'
   $('manifest').hidden = !usingCrane
   const usingRun =
