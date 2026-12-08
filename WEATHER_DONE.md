@@ -1,8 +1,10 @@
-# Daily Tower weather
+# Daily Tower weather and gold
 
 December 9, 2026 UTC is the cutoff for daily weather. The server derives conditions from the post date and returns the authoritative landing position, outcome, and quake cue. Wind moves the contact point 0.5–0.8 m and the crane projects that drift marker. Ice raises the support margin on the new joint from 1 to 4 dm. A quake raises it to 2.5 dm across the tower on impact. Reduced motion shows the quake label and highlight. Warm-up uses the post’s conditions on a fresh foundation.
 
 The regression test matches 480 piece assignments, brackets, and full drop results from `2b7951d`, including December 8. An endpoint test also checks December 8’s tower state, preview, and shared receipt.
+
+The gold crown ranks surviving blocks by their exact bracket-center offset as a percentage of the half-bracket width. The displayed grade still rounds the percentage up. Earlier drops win exact ties. The current holder commits in the same Redis transaction as the drop and is read when sharing the receipt.
 
 ## 28-day simulation
 

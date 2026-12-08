@@ -116,7 +116,7 @@ async function shareReceipt(
   try {
     const comment = await reddit.submitComment({
       id: postId,
-      text: resultShareText(receipt.date, receipt.result),
+      text: resultShareText(receipt.date, receipt.result, receipt.holdsGold),
       runAs: 'USER',
     })
     const matches = comment.authorId

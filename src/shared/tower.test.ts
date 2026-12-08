@@ -11,6 +11,7 @@ import {
   generateFoundation,
   landingWindow,
   type Piece,
+  pickGold,
   playerBlock,
   resolveDrop,
   SHAPES,
@@ -270,6 +271,29 @@ test('precision measures from the bracket center and grades both sides', () => {
       grade === 'MISS' ? undefined : grade,
     )
   }
+})
+
+test('gold favors the exact bracket offset and keeps the earlier block on ties', () => {
+  const row = (id: string, precisionOffset: number): Block => ({
+    ...piece,
+    id,
+    owner: id,
+    x: 0,
+    grade: 'PERFECT',
+    precisionOffset,
+  })
+  const early = row('early', 2.8)
+  const better = row('better', 2.4)
+  const tied = row('tied', 2.4)
+  assert.equal(pickGold(foundation), undefined)
+  assert.deepEqual(pickGold([...foundation, early]), {
+    id: 'early',
+    name: 'early',
+  })
+  assert.deepEqual(pickGold([...foundation, early, better, tied]), {
+    id: 'better',
+    name: 'better',
+  })
 })
 
 test('a drop with no stable bracket has no center offset', () => {

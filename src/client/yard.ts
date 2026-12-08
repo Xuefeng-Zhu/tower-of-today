@@ -26,8 +26,9 @@ export type DropAnimation = {
   lastFrame: number
   age: number
   landed: boolean
-  before: Pick<Community, 'tower' | 'height'>
+  before: Pick<Community, 'tower' | 'height' | 'gold'>
   block: Piece
+  goldIdAfter?: string
   result: Pick<
     Result,
     | 'x'
@@ -41,7 +42,7 @@ export type DropAnimation = {
   >
 }
 type Scene = {
-  stack?: Pick<Community, 'tower' | 'height'>
+  stack?: Pick<Community, 'tower' | 'height' | 'gold'>
   playerId?: string
   swing?: {block: Piece; target: LandingWindow | null}
   practicing: boolean
@@ -73,6 +74,7 @@ const MATERIALS = [
 const PLAYER_MATERIAL = [CORAL, '#ffd3ae', '#c86342']
 const ICE_MATERIAL = ['#aed7e7', '#ebfaff', '#688da8']
 const ICE_PLAYER_MATERIAL = ['#c8e7f7', '#f3fcff', '#739db7']
+const GOLD_MATERIAL = ['#f6c450', '#ffe59c', '#aa6a24']
 export const IMPACT = 0.61
 export const TOUR_SCALE = 3.45
 const TOUR_TOP = 84
@@ -80,6 +82,20 @@ const TOUR_BOTTOM = 72
 
 export function tourHeight(height: number) {
   return TOUR_TOP + height * TOUR_SCALE + TOUR_BOTTOM
+}
+
+function yardScale(width: number) {
+  return Math.min(1.43, (width - 48) / (2 * TRAVEL + 76))
+}
+
+export function tourBlockBounds(width: number, block: Block, above: number) {
+  const sx = yardScale(width)
+  return {
+    left: width * 0.47 + (block.x - block.width / 2) * sx,
+    top: TOUR_TOP + above * TOUR_SCALE,
+    width: block.width * sx,
+    height: block.height * TOUR_SCALE,
+  }
 }
 
 function clamp(value: number, min: number, max: number) {
@@ -143,9 +159,7 @@ function artwork(
   y: number,
   sx: number,
   sy: number,
-  tilt = 0,
-  highlighted = false,
-  frosty = false,
+  {tilt = 0, highlighted = false, frosty = false, crowned = false} = {},
 ) {
   const width = block.width * sx
   const height = block.height * sy
@@ -157,13 +171,15 @@ function artwork(
   ])
   const first = points[0]
   if (!first) return
-  const [front, top, side] = frosty
-    ? highlighted
-      ? ICE_PLAYER_MATERIAL
-      : ICE_MATERIAL
-    : highlighted
-      ? PLAYER_MATERIAL
-      : MATERIALS[block.tone]
+  const [front, top, side] = crowned
+    ? GOLD_MATERIAL
+    : frosty
+      ? highlighted
+        ? ICE_PLAYER_MATERIAL
+        : ICE_MATERIAL
+      : highlighted
+        ? PLAYER_MATERIAL
+        : MATERIALS[block.tone]
 
   ctx.save()
   ctx.translate(x, y - height / 2)
@@ -185,6 +201,7 @@ function artwork(
     )
   }
   polygon(ctx, points, front)
+  ctx.save()
   ctx.clip()
   for (let hatch = 0.23; hatch < 0.58; hatch += 0.078) {
     line(
@@ -208,6 +225,24 @@ function artwork(
     ctx.fillStyle = '#132b4070'
     ctx.fillRect(-width * 0.29, height * 0.1, 2, 2)
     ctx.fillRect(-width * 0.22, height * 0.1, 2, 2)
+  }
+  ctx.restore()
+  if (crowned) {
+    const size = clamp(height / 11, 0.65, 1.25)
+    ctx.scale(size, size)
+    polygon(
+      ctx,
+      [
+        [-7, -4],
+        [-3, -1],
+        [0, -5],
+        [3, -1],
+        [7, -4],
+        [5, 4],
+        [-5, 4],
+      ],
+      '#fff1bb',
+    )
   }
   ctx.restore()
 }
@@ -617,15 +652,16 @@ export function createYard(canvas: HTMLCanvasElement) {
     const touring = phase === 'tour'
     const aiming = phase === 'start' || phase === 'play'
     const atCrane = aiming || phase === 'drop'
-    const {tower, height: measuredHeight} = drop?.before ?? stack
+    const {tower, height: measuredHeight, gold} = drop?.before ?? stack
     const block = drop?.block ?? swing?.block
     const result = drop?.result
     const frosty = weather?.kind === 'ice'
     const center = width * 0.47
-    const sx = Math.min(1.43, (width - 48) / (2 * TRAVEL + 76))
+    const sx = yardScale(width)
     const pixelX = (position: number) => center + position * sx
     const outcome = result?.outcome
     const impact = drop && drop.age >= IMPACT
+    const goldId = impact ? drop.goldIdAfter : gold?.id
     const aftermath = impact ? drop.age - IMPACT : 0
     const toppling = Boolean(impact && outcome === 'toppled')
     const lostHeight = toppling && result ? -result.delta : 0
@@ -718,7 +754,13 @@ export function createYard(canvas: HTMLCanvasElement) {
         py += 430 * t * t
       }
       if (py < clipTop - 7 || py - row.height * sy > clipBottom + 8) continue
-      artwork(ctx, row, px, py, sx, sy, tilt, you, frosty)
+      const crowned = row.id === goldId
+      artwork(ctx, row, px, py, sx, sy, {
+        tilt,
+        highlighted: you,
+        frosty,
+        crowned,
+      })
 
       const tagY = py - (row.height * sy) / 2
       const tagged = row.owner
@@ -730,6 +772,7 @@ export function createYard(canvas: HTMLCanvasElement) {
       if (
         !practicing &&
         tagged &&
+        !(touring && crowned) &&
         tagY >= clipTop + 10 &&
         tagY <= clipBottom - 10
       ) {
@@ -805,17 +848,11 @@ export function createYard(canvas: HTMLCanvasElement) {
           '#f4d8ba',
           1.5,
         )
-        artwork(
-          ctx,
-          block,
-          hook,
-          cargoY,
-          sx,
-          cargoScale,
-          reduced ? 0 : wind * 0.07,
-          true,
+        artwork(ctx, block, hook, cargoY, sx, cargoScale, {
+          tilt: reduced ? 0 : wind * 0.07,
+          highlighted: true,
           frosty,
-        )
+        })
       }
     }
 
@@ -837,9 +874,12 @@ export function createYard(canvas: HTMLCanvasElement) {
           baseY,
           sx,
           cargoScale + (sy - cargoScale) * fall,
-          wobble,
-          true,
-          frosty,
+          {
+            tilt: wobble,
+            highlighted: true,
+            frosty,
+            crowned: block.id === goldId,
+          },
         )
       } else if (!reduced) {
         const t = toppling ? collapseAge : slipAge
@@ -851,9 +891,11 @@ export function createYard(canvas: HTMLCanvasElement) {
           baseY + 495 * t * t,
           sx,
           sy,
-          direction * (t * 3.8 + (toppling ? aftermath * 0.6 : 0)),
-          true,
-          frosty,
+          {
+            tilt: direction * (t * 3.8 + (toppling ? aftermath * 0.6 : 0)),
+            highlighted: true,
+            frosty,
+          },
         )
       }
       if (outcome !== 'missed' && !reduced) {
@@ -876,6 +918,7 @@ export function drawPreview(
   canvas: HTMLCanvasElement,
   crown: readonly Block[],
   frosty = false,
+  goldId?: string,
 ) {
   const ctx = canvas.getContext('2d')
   const width = canvas.clientWidth
@@ -896,7 +939,10 @@ export function drawPreview(
   if (crown[0]?.id === 'foundation-base')
     foundation(ctx, width, center, bottom, sx)
   for (const block of crown) {
-    artwork(ctx, block, center + block.x * sx, bottom, sx, sy, 0, false, frosty)
+    artwork(ctx, block, center + block.x * sx, bottom, sx, sy, {
+      frosty,
+      crowned: block.id === goldId,
+    })
     bottom -= block.height * sy
   }
   crane(ctx, width, 18, null)

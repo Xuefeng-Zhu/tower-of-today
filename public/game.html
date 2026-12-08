@@ -100,6 +100,13 @@
               listed from highest to lowest.
             </p>
             <ol class="sr-only" id="tour-owners"></ol>
+            <button class="tour-gold" id="tour-gold" type="button" hidden>
+              <span
+                class="tour-gold-owner"
+                id="tour-gold-owner"
+                aria-hidden="true"
+              ></span>
+            </button>
           </div>
         </section>
         <p
@@ -152,7 +159,7 @@
               <h2
                 id="outcome"
                 tabindex="-1"
-                aria-describedby="result-label precision receipt-shapes receipt-weather"
+                aria-describedby="result-label precision receipt-shapes receipt-weather receipt-gold"
               >
                 Drop result
               </h2>
@@ -162,6 +169,9 @@
           </div>
           <p class="receipt-shapes" id="receipt-shapes" hidden></p>
           <p class="receipt-shapes" id="receipt-weather" hidden></p>
+          <p class="receipt-gold" id="receipt-gold" hidden>
+            You took the gold block!
+          </p>
           <div class="fallen-row" id="fallen-row" hidden>
             <p class="fallen" id="fallen"></p>
             <button

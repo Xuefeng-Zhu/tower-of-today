@@ -20,6 +20,7 @@ const date = element<HTMLTimeElement>('#splash-date')
 const stats = element<HTMLDListElement>('#splash-stats')
 const shapes = element<HTMLElement>('#splash-shapes')
 const weather = element<HTMLElement>('#splash-weather')
+const gold = element<HTMLElement>('#splash-gold')
 const note = element<HTMLElement>('#splash-note')
 const canvas = element<HTMLCanvasElement>('#splash-yard')
 const formatDate = new Intl.DateTimeFormat('en', {
@@ -30,7 +31,12 @@ const formatDate = new Intl.DateTimeFormat('en', {
 let preview: Preview | undefined
 
 function redraw() {
-  drawPreview(canvas, preview?.crown ?? [], preview?.weather?.kind === 'ice')
+  drawPreview(
+    canvas,
+    preview?.crown ?? [],
+    preview?.weather?.kind === 'ice',
+    preview?.gold?.id,
+  )
 }
 
 async function refresh() {
@@ -49,6 +55,8 @@ async function refresh() {
     shapes.hidden = !shapes.textContent
     weather.textContent = preview.weather ? weatherLegend(preview.weather) : ''
     weather.hidden = !weather.textContent
+    gold.textContent = preview.gold ? `Gold: u/${preview.gold.name}` : ''
+    gold.hidden = !gold.textContent
     label.textContent = preview.played
       ? 'See your result'
       : !preview.open || !preview.signedIn

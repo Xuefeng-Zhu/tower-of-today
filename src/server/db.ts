@@ -16,6 +16,7 @@ import {
   dailyWeather,
   generateFoundation,
   landingWindow,
+  pickGold,
   playerBlock,
   resolveDrop,
   towerHeight,
@@ -59,7 +60,7 @@ export async function getPreview(
   if (userId) keys.push(playedKey(postId, userId))
   const [date, rawBlocks, rawResult] = await redis.mGet(keys)
   if (!date || !rawBlocks) return null
-  const {height, builders, tower}: Community = JSON.parse(rawBlocks)
+  const {height, builders, tower, gold}: Community = JSON.parse(rawBlocks)
   const weather = dailyWeather(date)
   return {
     date,
@@ -70,6 +71,7 @@ export async function getPreview(
     played: Boolean(rawResult),
     crown: tower.slice(-5),
     ...(weather ? {weather} : {}),
+    ...(weather && gold ? {gold} : {}),
   }
 }
 
@@ -111,13 +113,15 @@ export async function getToday(
 }
 
 export async function getReceipt(postId: T3, userId: string) {
-  const [date, rawResult] = await redis.mGet([
+  const [date, rawResult, rawBlocks] = await redis.mGet([
     dateKey(postId),
     playedKey(postId, userId),
+    blocksKey(postId),
   ])
   if (!date || !rawResult) return null
   const result: Result = JSON.parse(rawResult)
-  return {date, result}
+  const gold = rawBlocks ? (JSON.parse(rawBlocks) as Community).gold : undefined
+  return {date, result, holdsGold: gold?.id === userId}
 }
 
 export async function submitDrop(
@@ -182,6 +186,7 @@ export async function submitDrop(
         weather,
       )
       const height = towerHeight(tower)
+      const gold = weather ? pickGold(tower) : undefined
       const count =
         previous && dayStart(previous.date) + DAY_MS === dayStart(date)
           ? previous.count + 1
@@ -209,6 +214,7 @@ export async function submitDrop(
         builders: before.builders + 1,
         dropped: before.dropped + Number(resolved.outcome !== 'placed'),
         history: [entry, ...before.history].slice(0, 4),
+        ...(gold ? {gold} : {}),
       }
 
       await txn.multi()

@@ -456,6 +456,37 @@ h1 span {
 .tour-track {
   position: relative;
 }
+
+.tour-gold {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.tour-gold-owner {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  width: max-content;
+  max-width: 45vw;
+  padding: 5px 8px;
+  border-radius: 4px;
+  background: #ffd470;
+  color: var(--ink);
+  font: 750 12px / 1.2 var(--display);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  transform: translateX(-50%);
+  visibility: hidden;
+}
+
+.tour-gold:where(:hover, :focus-visible, [aria-pressed='true'])
+  .tour-gold-owner {
+  visibility: visible;
+}
 .tour-position {
   z-index: 2;
 }
@@ -667,6 +698,13 @@ h1 span {
 
 .receipt-shapes {
   font-size: 12px;
+}
+
+.receipt-gold {
+  margin: 4px 0 0;
+  color: #75410c;
+  font-size: 13px;
+  font-weight: 800;
 }
 
 .score {

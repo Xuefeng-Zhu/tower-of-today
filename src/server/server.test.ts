@@ -5,6 +5,7 @@ import {after, afterEach, before, beforeEach, mock, test} from 'node:test'
 import {type Context, reddit, redis, runWithContext} from '@devvit/web/server'
 import type {T2, T3} from '@devvit/web/shared'
 import {
+  type Community,
   type DropResponse,
   Endpoint,
   type NextTower,
@@ -15,6 +16,7 @@ import {
   type Today,
 } from '../shared/api.ts'
 import {
+  type Block,
   dailyShapeSet,
   generateFoundation,
   landingWindow,
@@ -590,6 +592,107 @@ test('December 8 uses the original ranked flow, tower state and shared receipt',
       `Daily shapes · ${shapes.map(id => SHAPES[id].name).join(' · ')}`,
     ].join('\n'),
   )
+})
+
+test('the crown commits with the first drop and an equally precise drop leaves it there', async () => {
+  const date = '2026-12-09'
+  setValues(initialTower(postId, date))
+  mock.timers.setTime(Date.parse(`${date}T10:00:00Z`))
+  const first = await drop(1)
+  assert.equal(first.status, 'submitted')
+  assert.equal(first.today.community.tower.at(-1)?.precisionOffset, 0)
+  const gold = {id: alice, name: 'Alice'}
+  assert.deepEqual(first.today.community.gold, gold)
+
+  const second = await drop(-3, 'bob')
+  assert.equal(second.status, 'submitted')
+  assert.equal(second.today.community.tower.at(-1)?.precisionOffset, 0)
+  assert.deepEqual(second.before.gold, gold)
+  assert.deepEqual(second.today.community.gold, gold)
+  const preview: Preview = await (await request(Endpoint.Preview)).json()
+  assert.deepEqual(preview.gold, gold)
+
+  await request(Endpoint.Share, {method: 'POST'})
+  const comment = comments[0]
+  assert.ok(comment && 'text' in comment)
+  assert.match(comment.text, /I hold the gold block!/)
+})
+
+test('a better drop moves gold and a former holder shares the current state', async () => {
+  const date = '2026-12-09'
+  setValues(initialTower(postId, date))
+  mock.timers.setTime(Date.parse(`${date}T10:00:00Z`))
+  const first = await drop(10)
+  assert.equal(first.status, 'submitted')
+  assert.equal(first.today.community.gold?.id, alice)
+  const next: Today = await (
+    await request(Endpoint.Today, {user: 'bob'})
+  ).json()
+  assert.equal(next.status, 'build')
+  assert.ok(next.target)
+  const second = await drop(
+    Math.round((next.target[0] + next.target[1]) / 2),
+    'bob',
+  )
+  assert.equal(second.status, 'submitted')
+  assert.equal(second.today.community.gold?.id, bob)
+  const remnant = second.today.community.tower.find(block => block.id === alice)
+  assert.ok(remnant)
+  assert.equal(remnant.grade, first.today.result.precision?.grade)
+  const reopened: Played = await (await request(Endpoint.Today)).json()
+  assert.equal(reopened.community.gold?.id, bob)
+  assert.deepEqual(reopened.result, first.today.result)
+  await request(Endpoint.Share, {method: 'POST'})
+  const comment = comments[0]
+  assert.ok(comment && 'text' in comment)
+  assert.doesNotMatch(comment.text, /gold block/)
+})
+
+test('a collapse crowns the best surviving block in the same transaction', async () => {
+  const date = '2026-12-09'
+  const second: Block = {
+    shape: 'keystone',
+    width: 76,
+    height: 16,
+    tone: 0,
+    id: 't2_second',
+    owner: 'Second',
+    x: -10,
+    precisionOffset: 10,
+  }
+  const leader: Block = {
+    ...second,
+    shape: 'sliver',
+    width: 24,
+    height: 24,
+    id: 't2_leader',
+    owner: 'Leader',
+    x: -5,
+    precisionOffset: 0,
+  }
+  setValues(initialTower(postId, date))
+  setValue(
+    `tower:${postId}:blocks`,
+    JSON.stringify({
+      tower: [...generateFoundation(date), second, leader],
+      height: 56,
+      builders: 2,
+      dropped: 0,
+      history: [],
+      gold: {id: leader.id, name: 'Leader'},
+    } satisfies Community),
+  )
+  mock.timers.setTime(Date.parse(`${date}T10:00:00Z`))
+  const result = await drop(17)
+  assert.equal(result.status, 'submitted')
+  assert.equal(result.today.result.outcome, 'toppled')
+  assert.deepEqual(
+    result.today.result.fallen.map(row => row.id),
+    [leader.id],
+  )
+  assert.deepEqual(result.today.community.gold, {id: second.id, name: 'Second'})
+  const preview: Preview = await (await request(Endpoint.Preview)).json()
+  assert.deepEqual(preview.gold, result.today.community.gold)
 })
 
 test('share offers copy if Reddit denies consent or returns the app as author', async t => {

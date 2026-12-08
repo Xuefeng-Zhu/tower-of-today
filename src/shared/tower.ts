@@ -147,7 +147,11 @@ export type Piece = {
   owner: string | null
 }
 type LandingGrade = 'PERFECT' | 'GOOD' | 'CLOSE'
-export type Block = Piece & {x: number; grade?: LandingGrade}
+export type Block = Piece & {
+  x: number
+  grade?: LandingGrade
+  precisionOffset?: number
+}
 export type Outcome = 'placed' | 'missed' | 'slipped' | 'toppled'
 export type DropPrecision =
   | {grade: LandingGrade; offsetPercent: number}
@@ -397,16 +401,29 @@ export function landingWindow(
   return [left + trim, right - trim]
 }
 
-function gradeDrop(
-  target: LandingWindow | null,
-  x: number,
-  outcome: Outcome,
-): DropPrecision {
-  if (!target) return {grade: 'MISS', offsetPercent: null}
+export function pickGold(tower: readonly Block[]): Builder | undefined {
+  let best: Builder | undefined
+  let bestOffset = Infinity
+  // The surviving stack is in build order, so exact ties favor the earlier drop.
+  for (const {id, owner, precisionOffset} of tower) {
+    if (owner === null || precisionOffset === undefined) continue
+    if (precisionOffset >= bestOffset) continue
+    best = {id, name: owner}
+    bestOffset = precisionOffset
+  }
+  return best
+}
+
+function bracketOffset(target: LandingWindow, x: number) {
   const [left, right] = target
   const center = (left + right) / 2
   const halfWidth = Math.max(0.5, (right - left) / 2)
-  const offsetPercent = Math.ceil((100 * Math.abs(x - center)) / halfWidth)
+  return (100 * Math.abs(x - center)) / halfWidth
+}
+
+function gradeDrop(offset: number | null, outcome: Outcome): DropPrecision {
+  if (offset === null) return {grade: 'MISS', offsetPercent: null}
+  const offsetPercent = Math.ceil(offset)
   if (outcome !== 'placed') return {grade: 'MISS', offsetPercent}
   if (offsetPercent <= 10) return {grade: 'PERFECT', offsetPercent}
   if (offsetPercent <= 50) return {grade: 'GOOD', offsetPercent}
@@ -436,8 +453,12 @@ export function resolveDrop(
       direction: x < target[0] ? -1 : 1,
     }
   }
-  const precision = gradeDrop(target, x, placement.outcome)
-  if (precision.grade !== 'MISS') block.grade = precision.grade
+  const distance = target && bracketOffset(target, x)
+  const precision = gradeDrop(distance, placement.outcome)
+  if (precision.grade !== 'MISS') {
+    block.grade = precision.grade
+    if (weather && distance !== null) block.precisionOffset = distance
+  }
   return {
     ...placement,
     precision,

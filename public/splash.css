@@ -71,6 +71,12 @@ body.splash {
   max-width: none;
 }
 
+.splash-gold {
+  max-width: none;
+  color: #75410c;
+  overflow-wrap: anywhere;
+}
+
 .splash-yard {
   place-self: stretch;
   width: 100%;

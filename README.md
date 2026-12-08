@@ -6,6 +6,8 @@ Starting December 8, 2026 UTC, each tower deals pieces from a daily set of two o
 
 Starting December 9, 2026 UTC, the post also shows its daily weather. On Tuesday, lead against the wind using the direction and drift distance on the crane screen. On Thursday, ice makes off-center blocks more likely to slip. On Saturday, a quake shakes the tower after contact. Other days are calm. Warm-up uses the same weather, and ranked receipts and comments include it.
 
+The surviving drop closest to the center of its bracket wears the gold crown. Earlier drops win ties. The crown moves when a builder beats that precision or when the leader falls and another block survives. The post names the current holder, and you can tap or hover over the crowned block in the tour to see their name.
+
 Select **Post to comments** on your receipt to share your score and streak without revealing the drop position or whose blocks fell. If Reddit declines permission or fails to post, the game copies the receipt or selects the text for manual copying. The speaker button remembers your preference in the browser, and the game respects reduced motion.
 
 ## Architecture
@@ -23,7 +25,7 @@ Keys are scoped to the subreddit installation.
 | Key | Value |
 | --- | --- |
 | `tower:{postId}:date` | The post’s immutable UTC date in `YYYY-MM-DD` format |
-| `tower:{postId}:blocks` | Surviving blocks, height, builder and failed-drop counts, and the recent build log |
+| `tower:{postId}:blocks` | Surviving blocks, height, builder and failed-drop counts, current gold holder, and the recent build log |
 | `played:{postId}:{userId}` | The builder’s ranked receipt, including the streak at the time of the drop |
 | `streak:{userId}` | The builder’s last played UTC date and consecutive-day count |
 | `shared:{postId}:{userId}` | A short-lived comment claim or a completed share |

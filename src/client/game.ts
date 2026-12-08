@@ -26,6 +26,7 @@ import {
   IMPACT,
   type Phase,
   TOUR_SCALE,
+  tourBlockBounds,
   tourHeight,
 } from './yard.ts'
 
@@ -41,6 +42,7 @@ const warmUpButton = $<HTMLButtonElement>('warm-up')
 const aim = $('aim')
 const weatherHud = $('weather')
 const tourScroll = $('tour-scroll')
+const tourGold = $<HTMLButtonElement>('tour-gold')
 const soundButton = $('sound')
 const sound = createSound()
 const draw = createYard($<HTMLCanvasElement>('yard'))
@@ -186,6 +188,22 @@ function updateTourPosition() {
   scheduleFrame()
 }
 
+function positionTourGold() {
+  if (phase !== 'tour' || !today) return
+  const {tower, height, gold} = today.community
+  let above = height
+  tourGold.hidden = true
+  for (const block of tower) {
+    above -= block.height
+    if (block.id !== gold?.id) continue
+    const bounds = tourBlockBounds(stage.clientWidth, block, above)
+    for (const [key, value] of Object.entries(bounds))
+      tourGold.style.setProperty(key, `${value}px`)
+    tourGold.hidden = false
+    break
+  }
+}
+
 function setPhase(next: Phase) {
   phase = next
   game.dataset.phase = next
@@ -279,6 +297,7 @@ function setPhase(next: Phase) {
       '←',
     )
     tourScroll.scrollTop = tourOffset
+    positionTourGold()
     updateTourPosition()
   }
   updateCountdown()
@@ -367,6 +386,13 @@ function resultText(result: Result): [string, string] {
 function prepareTour() {
   if (!today) return
   const {community, player} = today
+  const gold = community.gold
+  tourGold.setAttribute(
+    'aria-label',
+    gold ? `Gold block by u/${gold.name}` : '',
+  )
+  tourGold.setAttribute('aria-pressed', 'false')
+  $('tour-gold-owner').textContent = gold ? `u/${gold.name}` : ''
   const entries = community.history.map(entry => {
     const row = document.createElement('li')
     const name = document.createElement('strong')
@@ -385,13 +411,18 @@ function prepareTour() {
   const owners = [...community.tower].reverse().map(block => {
     const item = document.createElement('li')
     const you = block.id === player?.id ? 'Your block, ' : ''
+    const crowned = block.id === gold?.id ? 'Gold block, ' : ''
     const owner = block.owner ? `@${block.owner}` : 'Stone foundation'
-    item.textContent = `${you}${owner} at ${meters(level)}`
+    item.textContent = `${you}${crowned}${owner} at ${meters(level)}`
     level -= block.height
     return item
   })
   $('tour-owners').replaceChildren(...owners)
   tourOffset = 0
+}
+
+function holdsGold(played: Played) {
+  return played.community.gold?.id === played.player.id
 }
 
 function showResult(moveFocus = true) {
@@ -413,6 +444,7 @@ function showResult(moveFocus = true) {
   const weather = $('receipt-weather')
   weather.textContent = today.weather ? weatherLabel(today.weather) : ''
   weather.hidden = !weather.textContent
+  $('receipt-gold').hidden = !holdsGold(today)
   $('score').textContent = score
   $('score').setAttribute('aria-label', `Height change: ${score}`)
   const fallen = result.fallen.map(row => `@${row.owner}`)
@@ -607,6 +639,7 @@ async function releaseBlock() {
         landed: false,
         before: response.before,
         block: response.block,
+        goldIdAfter: response.today.community.gold?.id,
         result: response.today.result,
         today: response.today,
       }
@@ -678,7 +711,16 @@ async function share(event: MouseEvent) {
       // Permission errors and Reddit failures use the same copy fallback.
     }
     copyOnly = true
-    shareInput.value = resultShareText(today.date, today.result)
+    const latest = today.weather ? await getToday().catch(() => null) : null
+    if (latest?.status === 'played') {
+      today = latest
+      $('receipt-gold').hidden = !holdsGold(latest)
+    }
+    shareInput.value = resultShareText(
+      today.date,
+      today.result,
+      holdsGold(today),
+    )
     await copyReceipt()
   } finally {
     shareBusy = false
@@ -786,10 +828,15 @@ $('fallen-more').addEventListener('click', () =>
   $<HTMLDialogElement>('fallen-dialog').showModal(),
 )
 tourScroll.addEventListener('scroll', updateTourPosition, {passive: true})
+tourGold.addEventListener('click', () => {
+  const open = tourGold.getAttribute('aria-pressed') === 'true'
+  tourGold.setAttribute('aria-pressed', String(!open))
+})
 tourScroll.addEventListener('pointerdown', event => {
   if (
     event.pointerType !== 'mouse' ||
     event.button !== 0 ||
+    (event.target instanceof Node && tourGold.contains(event.target)) ||
     event.clientX >= tourScroll.getBoundingClientRect().right - 10
   )
     return
@@ -824,6 +871,7 @@ async function openNextTower() {
 nextButton.addEventListener('click', () => void openNextTower())
 
 new ResizeObserver(() => {
+  positionTourGold()
   updateTourPosition()
   scheduleFrame()
 }).observe(stage)

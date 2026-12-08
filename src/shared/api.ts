@@ -33,6 +33,7 @@ export type Community = {
   builders: number
   dropped: number
   history: Activity[]
+  gold?: Builder
 }
 
 export type Result = {
@@ -47,7 +48,7 @@ export type Result = {
   quake?: true
 }
 
-export type Preview = Pick<Community, 'height' | 'builders'> & {
+export type Preview = Pick<Community, 'height' | 'builders' | 'gold'> & {
   date: string
   open: boolean
   signedIn: boolean
@@ -118,7 +119,11 @@ export function weatherLegend(weather: Weather): string {
   }
 }
 
-export function resultShareText(date: string, result: Result): string {
+export function resultShareText(
+  date: string,
+  result: Result,
+  holdsGold = false,
+): string {
   // Keep the receipt free of drop positions, fallen builders and tower details.
   const symbol = result.delta > 0 ? '▲' : result.delta < 0 ? '▼' : '◇'
   const sign = result.delta > 0 ? '+' : result.delta < 0 ? '−' : ''
@@ -127,7 +132,12 @@ export function resultShareText(date: string, result: Result): string {
   const shapes = dailyShapesLine(date)
   const summary = `Daily Tower · ${date}\n${symbol} ${sign}${score} m${grade} · ${result.streak}-day streak`
   const weather = dailyWeather(date)
-  return [summary, shapes, weather && weatherLabel(weather)]
+  return [
+    summary,
+    shapes,
+    weather && weatherLabel(weather),
+    weather && holdsGold && 'I hold the gold block!',
+  ]
     .filter(Boolean)
     .join('\n')
 }
