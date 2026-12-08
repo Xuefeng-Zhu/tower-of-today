@@ -318,6 +318,8 @@ function contact(support: Block | undefined, block: Block): [number, number] {
 export function firstUnstable(
   tower: readonly Block[],
   weather: Weather | null = null,
+  runMode = false,
+  freshContact = true,
 ) {
   let mass = 0
   let moment = 0
@@ -332,13 +334,11 @@ export function firstUnstable(
 
     const [left, right] = contact(tower[index - 1], block)
     const center = moment / mass
-    // Ice affects the fresh contact. A quake loads every joint at once.
-    const margin =
-      weather?.kind === 'quake'
-        ? 2.5
-        : weather?.kind === 'ice' && index === tower.length - 1
-          ? 4
-          : 1
+    const margin = jointMargin(
+      weather,
+      freshContact && index === tower.length - 1,
+      runMode,
+    )
     if (center < left + margin || center > right - margin) {
       failed = {index, direction: center < (left + right) / 2 ? -1 : 1}
     }
@@ -346,10 +346,28 @@ export function firstUnstable(
   return failed
 }
 
+function jointMargin(
+  weather: Weather | null,
+  fresh: boolean,
+  runMode: boolean,
+) {
+  // Run joints tolerate a small overhang as the shared tower shifts under load.
+  if (runMode) {
+    if (weather?.kind === 'quake') return -3
+    if (weather?.kind === 'wind') return 1
+    if (weather?.kind === 'ice') return fresh ? 2 : -3
+    return -5
+  }
+  if (weather?.kind === 'quake') return 2.5
+  if (weather?.kind === 'ice' && fresh) return 4
+  return 1
+}
+
 function resolvePlacement(
   tower: readonly Block[],
   block: Block,
   weather: Weather | null,
+  runMode: boolean,
 ): Placement {
   const support = tower.at(-1)
   const [left, right] = contact(support, block)
@@ -363,7 +381,7 @@ function resolvePlacement(
   }
 
   const loaded = [...tower, block]
-  const failed = firstUnstable(loaded, weather)
+  const failed = firstUnstable(loaded, weather, runMode)
   if (!failed)
     return {outcome: 'placed', tower: loaded, fallen: [], direction: 0}
   if (failed.index === tower.length) {
@@ -373,12 +391,11 @@ function resolvePlacement(
   // Removing an overhang can expose another weak joint below the break.
   let cut = failed.index
   let remaining = tower.slice(0, cut)
-  const aftershock = weather?.kind === 'quake' ? weather : null
-  let underlying = firstUnstable(remaining, aftershock)
+  let underlying = firstUnstable(remaining, weather, runMode, false)
   while (underlying) {
     cut = underlying.index
     remaining = tower.slice(0, cut)
-    underlying = firstUnstable(remaining, aftershock)
+    underlying = firstUnstable(remaining, weather, runMode, false)
   }
   return {
     outcome: 'toppled',
@@ -397,10 +414,15 @@ export function landingWindow(
   let left: number | null = null
   let right = 0
   const offset = windOffset(weather)
+  const support = tower.at(-1)
+  const candidate = {...block, x: 0}
+  const loaded = [...tower, candidate]
   for (let x = -TRAVEL; x <= TRAVEL; x += 1) {
+    candidate.x = x + offset
+    const [contactLeft, contactRight] = contact(support, candidate)
     if (
-      resolvePlacement(tower, {...block, x: x + offset}, weather).outcome !==
-      'placed'
+      contactRight - contactLeft < 2 ||
+      firstUnstable(loaded, weather, runMode)
     )
       continue
     left ??= x
@@ -410,15 +432,10 @@ export function landingWindow(
 
   // Trim both sides equally and keep any physically safe window below the floor.
   const builtHeight = Math.max(0, towerHeight(tower) - FOUNDATION_HEIGHT)
-  const aboveEarlyTower = runMode ? Math.max(0, builtHeight - 150) : 0
-  const minWidth = runMode
-    ? Math.max(18, MIN_BRACKET_WIDTH - Math.floor(aboveEarlyTower / 55))
-    : MIN_BRACKET_WIDTH
+  const minWidth =
+    runMode && (!weather || weather.kind === 'calm') ? 36 : MIN_BRACKET_WIDTH
   const maxTrim = Math.max(0, Math.floor((right - left - minWidth) / 2))
-  const trim = Math.min(
-    Math.floor((builtHeight + aboveEarlyTower) / 10),
-    maxTrim,
-  )
+  const trim = Math.min(Math.floor(builtHeight / (runMode ? 30 : 10)), maxTrim)
   return [left + trim, right - trim]
 }
 
@@ -463,7 +480,7 @@ export function resolveDrop(
   const offset = windOffset(weather)
   const block: Block = {...piece, x: offset ? x + offset : x}
   const target = landingWindow(tower, piece, weather, runMode)
-  let placement = resolvePlacement(tower, block, weather)
+  let placement = resolvePlacement(tower, block, weather, runMode)
   if (
     placement.outcome === 'placed' &&
     target &&

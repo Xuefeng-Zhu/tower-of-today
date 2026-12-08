@@ -1002,7 +1002,9 @@ test('December 9 runs continue, resume with the same next piece, and end on a mi
 test('a slip ends an active run without removing its landed blocks', async () => {
   openRun()
   const first = await runDrop(0, centerAim(await getBuild()))
-  const ending = await runDrop(1, 15)
+  const nextBuild = await getBuild()
+  assert.ok(nextBuild.target)
+  const ending = await runDrop(1, nextBuild.target[0] - 1)
   assert.equal(ending.result.outcome, 'slipped')
   assert.equal(ending.today.status, 'played')
   assert.equal(ending.today.run?.landed, 1)
@@ -1160,7 +1162,7 @@ test('a collapse crowns the best surviving block in the same transaction', async
     tone: 0,
     id: 't2_second',
     owner: 'Second',
-    x: -10,
+    x: -30,
     precisionOffset: 10,
   }
   const leader: Block = {
@@ -1170,7 +1172,7 @@ test('a collapse crowns the best surviving block in the same transaction', async
     height: 24,
     id: 't2_leader',
     owner: 'Leader',
-    x: -5,
+    x: -1,
     precisionOffset: 0,
   }
   setValues(initialTower(postId, date))
@@ -1186,7 +1188,7 @@ test('a collapse crowns the best surviving block in the same transaction', async
     } satisfies Community),
   )
   mock.timers.setTime(Date.parse(`${date}T10:00:00Z`))
-  const result = await runDrop(0, 24)
+  const result = await runDrop(0, 34)
   assert.equal(result.result.outcome, 'toppled')
   assert.equal(result.today.status, 'played')
   assert.equal(result.today.run?.landed, 0)
@@ -1240,7 +1242,9 @@ test('the run receipt keeps each milestone after a collapse below it', async () 
   const milestones = []
   while (today.community.height < 400) {
     assert.ok(today.run && today.run.dropIndex < 40)
-    const drop = await runDrop(today.run.dropIndex, centerAim(today))
+    // Offset a lower block so its joint can give way after both crossings.
+    const offset = today.run.dropIndex === 1 ? -15 : 0
+    const drop = await runDrop(today.run.dropIndex, centerAim(today) + offset)
     assert.equal(drop.result.outcome, 'placed')
     assert.equal(drop.today.status, 'build')
     if (drop.result.milestone) {
@@ -1255,7 +1259,7 @@ test('the run receipt keeps each milestone after a collapse below it', async () 
   assert.deepEqual(milestones, [150, 400])
   assert.ok(today.run)
 
-  const collapse = await runDrop(today.run.dropIndex, -69)
+  const collapse = await runDrop(today.run.dropIndex, -74)
   assert.equal(collapse.result.outcome, 'toppled')
   assert.equal(collapse.result.milestone, undefined)
   assert.ok(collapse.today.community.height < 150)

@@ -11,9 +11,7 @@ import {
   windOffset,
 } from '../src/shared/tower.ts'
 
-const runMode = !process.argv.includes('--old-bracket')
-const traffic = [10, 20, 30, 40]
-const replicates = 4
+const dailyTraffic = [10, 20, 30, 40]
 
 function aimErrors(seed) {
   let state = seed >>> 0
@@ -25,7 +23,7 @@ function aimErrors(seed) {
     8 * Math.sqrt(-2 * Math.log(roll())) * Math.cos(2 * Math.PI * roll())
 }
 
-function simulate(date, builders, seed) {
+function simulate(date, builders, seed, runMode) {
   const weather = dailyWeather(date)
   let tower = generateFoundation(date)
   let peak = towerHeight(tower)
@@ -76,57 +74,72 @@ function simulate(date, builders, seed) {
   return {weather: weather.kind, builders, scores, peak, endings}
 }
 
-const days = []
-for (let day = 0; day < 28; day += 1) {
-  const date = utcDate(dayStart('2026-12-09') + day * DAY_MS)
-  for (const builders of traffic) {
-    for (let i = 0; i < replicates; i += 1) {
-      const seed = 0xdec82026 + day * 4096 + builders * 32 + i
-      days.push(simulate(date, builders, seed))
+export function simulateRuns({
+  dayCount = 28,
+  traffic = dailyTraffic,
+  replicates = 4,
+  runMode = true,
+} = {}) {
+  const days = []
+  for (let day = 0; day < dayCount; day += 1) {
+    const date = utcDate(dayStart('2026-12-09') + day * DAY_MS)
+    for (const builders of traffic) {
+      for (let i = 0; i < replicates; i += 1) {
+        const seed = 0xdec82026 + day * 4096 + builders * 32 + i
+        days.push(simulate(date, builders, seed, runMode))
+      }
     }
   }
+  return days
 }
 
 function percentile(sorted, probability) {
   return sorted[Math.ceil(probability * sorted.length) - 1]
 }
 
-const runTable = {}
-for (const weather of ['calm', 'wind', 'ice', 'quake', 'all']) {
-  const sample = days.filter(
-    day => weather === 'all' || day.weather === weather,
-  )
-  const scores = sample.flatMap(day => day.scores).sort((a, b) => a - b)
-  runTable[weather] = {
-    runs: scores.length,
-    p25: percentile(scores, 0.25),
-    median: percentile(scores, 0.5),
-    p75: percentile(scores, 0.75),
-    p90: percentile(scores, 0.9),
-    p99: percentile(scores, 0.99),
-    longest: scores.at(-1),
-    topple: `${((100 * sample.reduce((sum, day) => sum + day.endings.toppled, 0)) / scores.length).toFixed(1)}%`,
+export function summarizeRuns(days) {
+  const runTable = {}
+  for (const weather of ['calm', 'wind', 'ice', 'quake', 'all']) {
+    const sample = days.filter(
+      day => weather === 'all' || day.weather === weather,
+    )
+    const scores = sample.flatMap(day => day.scores).sort((a, b) => a - b)
+    runTable[weather] = {
+      runs: scores.length,
+      p25: percentile(scores, 0.25),
+      median: percentile(scores, 0.5),
+      p75: percentile(scores, 0.75),
+      p90: percentile(scores, 0.9),
+      p99: percentile(scores, 0.99),
+      longest: scores.at(-1),
+      topple: `${((100 * sample.reduce((sum, day) => sum + day.endings.toppled, 0)) / scores.length).toFixed(1)}%`,
+    }
   }
+  return runTable
 }
-console.table(runTable)
 
-const heightTable = {}
-for (const builders of traffic) {
-  const peaks = days
-    .filter(day => day.builders === builders)
-    .map(day => day.peak)
-    .sort((a, b) => a - b)
-  heightTable[builders] = {
-    towers: peaks.length,
-    'median peak m': percentile(peaks, 0.5) / 10,
-    'p90 peak m': percentile(peaks, 0.9) / 10,
-    'max peak m': peaks.at(-1) / 10,
-    ...Object.fromEntries(
-      MILESTONES.map(({height}) => [
-        `${height / 10} m`,
-        peaks.filter(peak => peak >= height).length,
-      ]),
-    ),
+if (import.meta.main) {
+  const days = simulateRuns({runMode: !process.argv.includes('--old-bracket')})
+  console.table(summarizeRuns(days))
+
+  const heightTable = {}
+  for (const builders of dailyTraffic) {
+    const peaks = days
+      .filter(day => day.builders === builders)
+      .map(day => day.peak)
+      .sort((a, b) => a - b)
+    heightTable[builders] = {
+      towers: peaks.length,
+      'median peak m': percentile(peaks, 0.5) / 10,
+      'p90 peak m': percentile(peaks, 0.9) / 10,
+      'max peak m': peaks.at(-1) / 10,
+      ...Object.fromEntries(
+        MILESTONES.map(({height}) => [
+          `${height / 10} m`,
+          peaks.filter(peak => peak >= height).length,
+        ]),
+      ),
+    }
   }
+  console.table(heightTable)
 }
-console.table(heightTable)
