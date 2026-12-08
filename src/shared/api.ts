@@ -1,9 +1,10 @@
-import type {MilestoneHeight} from './milestones.ts'
+import {type MilestoneHeight, milestoneName} from './milestones.ts'
 import type {
   Block,
   Builder,
   Drop,
   DropPrecision,
+  Gold,
   LandingWindow,
   Outcome,
   Piece,
@@ -28,6 +29,7 @@ export type Activity = {
   delta: number
   fallen: number
   milestone?: MilestoneHeight
+  runLanded?: number
 }
 export type Community = {
   tower: readonly Block[]
@@ -35,7 +37,7 @@ export type Community = {
   builders: number
   dropped: number
   history: Activity[]
-  gold?: Builder
+  gold?: Gold
   highestMilestone?: MilestoneHeight
 }
 
@@ -52,6 +54,12 @@ export type Result = {
   milestone?: MilestoneHeight
 }
 
+export type RunScore = Builder & {landed: number}
+export const TOP_RUNS = 3
+export type Leaderboard = {top: RunScore[]; rank: number | null}
+export type RunProgress = {landed: number; dropIndex: number}
+export type RunReceipt = {landed: number; milestones: MilestoneHeight[]}
+
 export type Preview = Pick<
   Community,
   'height' | 'builders' | 'gold' | 'highestMilestone'
@@ -62,32 +70,49 @@ export type Preview = Pick<
   played: boolean
   crown: readonly Block[]
   weather?: Weather
+  leaderboard?: Leaderboard
+  runActive?: boolean
 }
 
-type TowerView = {
+export type TowerView = {
   date: string
   closesAt: number
   community: Community
   weather?: Weather
+  leaderboard?: Leaderboard
 }
-export type Today = TowerView &
-  (
-    | {
-        status: 'build'
-        player: Builder
-        block: Piece
-        target: LandingWindow | null
-      }
-    | {status: 'played'; player: Builder; result: Result; shared: boolean}
-    | {status: 'guest' | 'closed'; player: Builder | null}
-  )
-
-export type Played = Extract<Today, {status: 'played'}>
-export type DropInput = {x: number}
+export type Building = TowerView & {
+  status: 'build'
+  player: Builder
+  block: Piece
+  target: LandingWindow | null
+  run?: RunProgress & {nextBlock: Piece}
+}
+export type Played = TowerView & {
+  status: 'played'
+  player: Builder
+  result: Result
+  shared: boolean
+  run?: RunReceipt
+}
+export type Today =
+  | Building
+  | Played
+  | (TowerView & {status: 'guest' | 'closed'; player: Builder | null})
+export type DropInput = {x: number; dropIndex?: number}
+export type RunDrop = {
+  status: 'run-drop'
+  today: Building | Played
+  before: Community
+  block: Piece
+  result: Result
+  dropIndex: number
+}
 export type DropResponse =
   | {status: 'submitted'; today: Played; before: Community; block: Piece}
   | {status: 'already-played'; today: Played}
   | {status: 'closed'; today: Today}
+  | RunDrop
 
 export type NextTower = {url: string | null}
 export type ShareResponse = {status: 'posted' | 'copy'}
@@ -130,6 +155,7 @@ export function resultShareText(
   date: string,
   result: Result,
   holdsGold = false,
+  run?: RunReceipt,
 ): string {
   // Keep the receipt free of drop positions, fallen builders and tower details.
   const symbol = result.delta > 0 ? '▲' : result.delta < 0 ? '▼' : '◇'
@@ -137,13 +163,20 @@ export function resultShareText(
   const score = (Math.abs(result.delta) / 10).toFixed(1)
   const grade = result.precision ? ` · ${result.precision.grade}` : ''
   const shapes = dailyShapesLine(date)
-  const summary = `Daily Tower · ${date}\n${symbol} ${sign}${score} m${grade} · ${result.streak}-day streak`
+  const summary = run
+    ? `I stacked ${run.landed} ${run.landed === 1 ? 'block' : 'blocks'} on today's tower 🏗️ · ${result.streak}-day streak\nDaily Tower · ${date}`
+    : `Daily Tower · ${date}\n${symbol} ${sign}${score} m${grade} · ${result.streak}-day streak`
   const weather = dailyWeather(date)
+  const milestones = run?.milestones
+    .map(milestoneName)
+    .filter(name => name !== undefined)
   return [
     summary,
     shapes,
     weather && weatherLabel(weather),
     weather && holdsGold && 'I hold the gold block!',
+    milestones?.length &&
+      `I reached ${new Intl.ListFormat('en').format(milestones)}!`,
   ]
     .filter(Boolean)
     .join('\n')

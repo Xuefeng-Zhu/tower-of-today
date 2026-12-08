@@ -43,7 +43,23 @@
           Opening the yard…
         </p>
       </div>
-      <canvas id="splash-yard" class="splash-yard" aria-hidden="true"></canvas>
+      <div class="splash-side">
+        <canvas
+          id="splash-yard"
+          class="splash-yard"
+          aria-hidden="true"
+        ></canvas>
+        <p class="splash-note" id="splash-best-run" hidden></p>
+        <section
+          class="leaderboard"
+          id="splash-leaderboard"
+          aria-label="Top runs today"
+          hidden
+        >
+          <ol start="2"></ol>
+          <p class="your-rank" hidden></p>
+        </section>
+      </div>
       <button id="start-btn" class="action" type="button" disabled>
         <span id="start-label">Add your block</span>
         <span aria-hidden="true">→</span>

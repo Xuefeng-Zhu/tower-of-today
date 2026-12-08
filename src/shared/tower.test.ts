@@ -328,6 +328,12 @@ test('the bracket tightens evenly with height and stops at the mobile floor', ()
   const window = landingWindow(tall, piece)
   assert.deepEqual(window, [-15, 14])
   assert.deepEqual(landingWindow(stack(35), piece), window)
+  const calm = {kind: 'calm'} as const
+  assert.deepEqual(landingWindow(stack(4), piece, calm, true), [-31, 30])
+  const runWindow = landingWindow(stack(50), piece, calm, true)
+  assert.deepEqual(runWindow, [-10, 9])
+  assert.equal(resolveDrop(stack(50), piece, 10, calm).outcome, 'placed')
+  assert.equal(resolveDrop(stack(50), piece, 10, calm, true).outcome, 'slipped')
   for (const edge of window) {
     const placed = resolveDrop(tall, piece, edge)
     assert.equal(placed.outcome, 'placed')

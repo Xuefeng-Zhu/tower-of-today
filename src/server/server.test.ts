@@ -5,6 +5,7 @@ import {after, afterEach, before, beforeEach, mock, test} from 'node:test'
 import {type Context, reddit, redis, runWithContext} from '@devvit/web/server'
 import type {T2, T3} from '@devvit/web/shared'
 import {
+  type Building,
   type Community,
   type DropResponse,
   Endpoint,
@@ -12,12 +13,14 @@ import {
   type Played,
   type Preview,
   type Result,
+  type RunDrop,
   type ShareResponse,
   type Today,
 } from '../shared/api.ts'
 import {
   type Block,
   dailyShapeSet,
+  dailyWeather,
   generateFoundation,
   landingWindow,
   playerBlock,
@@ -34,6 +37,7 @@ function serverPostData(
   const id: T3 = `t3_created${sequence}`
   return {
     title: options.title,
+    textFallback: options.textFallback,
     authorName: 'daily-tower',
     id,
     url: `https://www.reddit.com/r/theyard/comments/created${sequence}/`,
@@ -47,6 +51,9 @@ const postId: T3 = 't3_tower'
 const otherPost: T3 = 't3_other'
 const alice: T2 = 't2_alice'
 const bob: T2 = 't2_bob'
+const users = {alice: 'Alice', bob: 'Bob', charlie: 'Charlie', dana: 'Dana'}
+type TestUser = keyof typeof users
+const runDate = '2026-12-09'
 const keys = new Map<string, string>()
 const revisions = new Map<string, number>()
 let transactionConflicts = 0
@@ -67,8 +74,9 @@ function setValues(values: Record<string, string>) {
 }
 
 const server = createServer(async (req, rsp) => {
-  const user = req.headers['x-test-user']
-  const userId = user === 'alice' ? alice : user === 'bob' ? bob : undefined
+  const user = req.headers['x-test-user'] as TestUser | undefined
+  const username = user && users[user]
+  const userId: T2 | undefined = username ? `t2_${user}` : undefined
   const context: Context = {
     appName: 'daily-tower',
     appSlug: 'daily-tower',
@@ -77,7 +85,7 @@ const server = createServer(async (req, rsp) => {
     subredditName: 'theyard',
     postId: req.headers['x-test-post'] === 'other' ? otherPost : postId,
     userId,
-    username: user === 'alice' ? 'Alice' : user === 'bob' ? 'Bob' : undefined,
+    username,
     commentId: undefined,
     postData: undefined,
     loid: undefined,
@@ -207,7 +215,7 @@ function request(
     payload,
     post,
   }: {
-    user?: 'alice' | 'bob' | 'guest'
+    user?: TestUser | 'guest'
     method?: 'GET' | 'POST'
     payload?: object
     post?: 'other'
@@ -225,8 +233,8 @@ function request(
 
 async function drop(
   x: number,
-  user: 'alice' | 'bob' = 'alice',
-): Promise<DropResponse> {
+  user: TestUser = 'alice',
+): Promise<Exclude<DropResponse, RunDrop>> {
   const response = await request(Endpoint.Drop, {
     method: 'POST',
     payload: {x},
@@ -234,6 +242,34 @@ async function drop(
   })
   assert.equal(response.status, 200)
   return response.json()
+}
+
+function openRun(date = runDate) {
+  setValues(initialTower(postId, date))
+  mock.timers.setTime(Date.parse(`${date}T10:00:00Z`))
+}
+
+async function runDrop(dropIndex: number, x: number, user: TestUser = 'alice') {
+  const response = await request(Endpoint.Drop, {
+    method: 'POST',
+    payload: {x, dropIndex},
+    user,
+  })
+  assert.equal(response.status, 200)
+  const result: DropResponse = await response.json()
+  assert.equal(result.status, 'run-drop')
+  return result
+}
+
+async function getBuild(user: TestUser = 'alice') {
+  const today: Today = await (await request(Endpoint.Today, {user})).json()
+  assert.equal(today.status, 'build')
+  return today
+}
+
+function centerAim({target}: Building) {
+  assert.ok(target)
+  return Math.round((target[0] + target[1]) / 2)
 }
 
 test('guest can view the real foundation and cannot submit a drop', async () => {
@@ -366,11 +402,11 @@ test('a miss counts toward the streak and past posts preserve their receipts', a
     await request(Endpoint.Drop, {
       post: 'other',
       method: 'POST',
-      payload: {x: 0},
+      payload: {x: 0, dropIndex: 0},
     })
   ).json()
-  assert.equal(reset.status, 'submitted')
-  assert.equal(reset.today.result.streak, 1)
+  assert.equal(reset.status, 'run-drop')
+  assert.equal(reset.result.streak, 1)
 })
 
 test('install, moderator menu and cron reuse the same post for a UTC date', async () => {
@@ -386,6 +422,9 @@ test('install, moderator menu and cron reuse the same post for a UTC date', asyn
   assert.equal((await menu.json()).navigateTo, first.url)
   assert.equal(posts.length, 1)
   assert.equal(first.title, 'Daily Tower #1 — Mon Dec 7')
+  assert.deepEqual(first.textFallback, {
+    text: 'Build one shared tower, one block per builder each day.',
+  })
   assert.equal((await first.getPostData())?.dailyTowerDate, date)
   assert.equal(keys.get(`tower:${first.id}:date`), date)
   mock.timers.setTime(Date.parse('2026-12-08T00:00:00Z'))
@@ -397,6 +436,14 @@ test('install, moderator menu and cron reuse the same post for a UTC date', asyn
   assert.equal(posts[1]?.title, 'Daily Tower #2 — Tue Dec 8')
   const next: NextTower = await (await request(Endpoint.Next)).json()
   assert.equal(next.url, posts[1]?.url)
+  mock.timers.setTime(Date.parse('2026-12-09T00:00:00Z'))
+  assert.equal(
+    (await request(Endpoint.OnDailyPost, {method: 'POST'})).status,
+    200,
+  )
+  assert.deepEqual(posts[2]?.textFallback, {
+    text: 'Keep stacking on the shared tower until a block falls. One ranked run per builder each day.',
+  })
 })
 
 test('a pending date recovers a published Reddit post before retrying submission', async () => {
@@ -470,48 +517,50 @@ test('legacy receipts reopen and share without a precision grade', async () => {
   ])
 })
 
-test('a ranked drop and its shared receipt use the post’s daily shapes', async () => {
+test('run pieces and the shared receipt use the post’s daily shapes', async () => {
   const sunday = '2026-12-13'
-  setValues(initialTower(postId, sunday))
-  mock.timers.setTime(Date.parse(`${sunday}T10:00:00Z`))
-  const today: Today = await (await request(Endpoint.Today)).json()
-  assert.equal(today.status, 'build')
+  openRun(sunday)
+  const today = await getBuild()
   const shapes = dailyShapeSet(sunday)
-  assert.ok(shapes)
+  assert.ok(shapes && today.run)
   assert.ok(shapes.includes(today.block.shape))
-  assert.ok(today.target)
+  assert.ok(shapes.includes(today.run.nextBlock.shape))
 
-  const submitted = await drop(
-    Math.round((today.target[0] + today.target[1]) / 2),
-  )
-  assert.equal(submitted.status, 'submitted')
+  const submitted = await runDrop(0, centerAim(today))
   assert.deepEqual(submitted.block, today.block)
-  assert.equal(submitted.today.result.precision?.grade, 'PERFECT')
+  assert.equal(submitted.result.precision?.grade, 'PERFECT')
   const preview: Preview = await (await request(Endpoint.Preview)).json()
   assert.equal(preview.date, sunday)
   assert.equal(preview.crown.at(-1)?.shape, today.block.shape)
 
+  const activeShare: ShareResponse = await (
+    await request(Endpoint.Share, {method: 'POST'})
+  ).json()
+  assert.equal(activeShare.status, 'copy')
+  assert.equal(comments.length, 0)
+  await runDrop(1, 102)
   const share: ShareResponse = await (
     await request(Endpoint.Share, {method: 'POST'})
   ).json()
   assert.equal(share.status, 'posted')
   const comment = comments[0]
   assert.ok(comment && 'text' in comment)
-  assert.ok(
-    comment.text
-      .split('\n')
-      .includes(
-        `Daily shapes · ${shapes.map(id => SHAPES[id].name).join(' · ')}`,
-      ),
+  assert.equal(
+    comment.text,
+    [
+      "I stacked 1 block on today's tower 🏗️ · 1-day streak",
+      `Daily Tower · ${sunday}`,
+      `Daily shapes · ${shapes.map(id => SHAPES[id].name).join(' · ')}`,
+      'Calm',
+      'I hold the gold block!',
+    ].join('\n'),
   )
 })
 
 test('the server commits wind drift using the post date and returns the landing position', async () => {
   const date = '2026-12-15'
-  setValues(initialTower(postId, date))
-  mock.timers.setTime(Date.parse(`${date}T10:00:00Z`))
-  const today: Today = await (await request(Endpoint.Today)).json()
-  assert.equal(today.status, 'build')
+  openRun(date)
+  const today = await getBuild()
   assert.deepEqual(today.weather, {kind: 'wind', offset: 7})
   const calm = landingWindow(today.community.tower, today.block)
   assert.ok(calm)
@@ -520,18 +569,21 @@ test('the server commits wind drift using the post date and returns the landing 
     calm.map(x => x - 7),
   )
   const x = Math.round((calm[0] + calm[1]) / 2) - 7
-  const submitted = await drop(x)
-  assert.equal(submitted.status, 'submitted')
-  assert.equal(submitted.today.result.x, x)
-  assert.equal(submitted.today.result.landingX, x + 7)
-  assert.equal(submitted.today.result.outcome, 'placed')
+  const submitted = await runDrop(0, x)
+  assert.equal(submitted.result.x, x)
+  assert.equal(submitted.result.landingX, x + 7)
+  assert.equal(submitted.result.outcome, 'placed')
   assert.equal(submitted.today.community.tower.at(-1)?.x, x + 7)
-  const repeated = await drop(0)
-  assert.equal(repeated.status, 'already-played')
-  assert.deepEqual(repeated.today.result, submitted.today.result)
+  const next = await getBuild()
+  const second = await runDrop(1, centerAim(next))
+  assert.equal(second.result.outcome, 'placed')
+  assert.equal(second.result.landingX, second.result.x + 7)
 
   const preview: Preview = await (await request(Endpoint.Preview)).json()
   assert.deepEqual(preview.weather, today.weather)
+  const ending = await runDrop(2, 102)
+  assert.equal(ending.result.landingX, 109)
+  assert.equal(ending.today.status, 'played')
   await request(Endpoint.Share, {method: 'POST'})
   const comment = comments[0]
   assert.ok(comment && 'text' in comment)
@@ -549,6 +601,12 @@ test('December 8 uses the original ranked flow, tower state and shared receipt',
   assert.equal(today.weather, undefined)
   assert.deepEqual(today.block, piece)
   assert.deepEqual(today.target, landingWindow(foundation, piece))
+  const indexed = await request(Endpoint.Drop, {
+    method: 'POST',
+    payload: {x: 0, dropIndex: 0},
+  })
+  assert.equal(indexed.status, 400)
+  assert.deepEqual(await indexed.json(), {error: 'Invalid drop position.'})
   const submitted = await drop(0)
   assert.equal(submitted.status, 'submitted')
   const expected = resolveDrop(foundation, piece, 0)
@@ -570,6 +628,17 @@ test('December 8 uses the original ranked flow, tower state and shared receipt',
       {owner: 'Alice', outcome: 'placed', delta: piece.height, fallen: 0},
     ],
   })
+  assert.deepEqual(
+    JSON.parse(keys.get(`played:${postId}:${alice}`) ?? ''),
+    submitted.today.result,
+  )
+  assert.deepEqual(
+    JSON.parse(keys.get(`tower:${postId}:blocks`) ?? ''),
+    submitted.today.community,
+  )
+  assert.equal(keys.has(`run:${postId}:${alice}`), false)
+  assert.equal(keys.has(`tower:${postId}:runs`), false)
+  assert.equal((await drop(102)).status, 'already-played')
   const preview: Preview = await (await request(Endpoint.Preview)).json()
   assert.deepEqual(preview, {
     date,
@@ -594,24 +663,184 @@ test('December 8 uses the original ranked flow, tower state and shared receipt',
   )
 })
 
-test('the crown commits with the first drop and an equally precise drop leaves it there', async () => {
-  const date = '2026-12-09'
-  setValues(initialTower(postId, date))
-  mock.timers.setTime(Date.parse(`${date}T10:00:00Z`))
-  const first = await drop(1)
-  assert.equal(first.status, 'submitted')
+test('December 9 runs continue, resume with the same next piece, and end on a miss', async () => {
+  openRun()
+  const start = await getBuild()
+  assert.ok(start.run)
+  assert.equal(start.run.landed, 0)
+  assert.equal(start.run.dropIndex, 0)
+  assert.equal(start.weather?.kind, 'calm')
+  for (const [payload, status] of [
+    [{x: 0}, 400],
+    [{x: 0, dropIndex: -1}, 400],
+    [{x: 0, dropIndex: 0.5}, 400],
+    [{x: 0, dropIndex: 2}, 409],
+  ] as const) {
+    const response = await request(Endpoint.Drop, {method: 'POST', payload})
+    assert.equal(response.status, status)
+  }
+  assert.equal(keys.has(`run:${postId}:${alice}`), false)
+
+  const first = await runDrop(0, centerAim(start))
+  assert.equal(first.today.status, 'build')
+  assert.equal(first.today.run?.landed, 1)
+  assert.deepEqual(first.today.block, start.run.nextBlock)
+  const resume = await getBuild()
+  assert.deepEqual(resume, first.today)
+  const active: Preview = await (await request(Endpoint.Preview)).json()
+  assert.equal(active.played, false)
+  assert.equal(active.runActive, true)
+  assert.deepEqual(active.leaderboard, {top: [], rank: null})
+
+  const second = await runDrop(1, centerAim(resume))
+  assert.equal(second.today.status, 'build')
+  assert.equal(second.today.run?.landed, 2)
+  assert.equal(second.today.community.builders, 1)
+  assert.equal(second.result.streak, 1)
+  assert.deepEqual(await runDrop(0, 102), first)
+  assert.deepEqual(await getBuild(), second.today)
+
+  const ending = await runDrop(2, 102)
+  assert.equal(ending.result.outcome, 'missed')
+  assert.equal(ending.today.status, 'played')
+  assert.equal(ending.today.run?.landed, 2)
+  assert.equal(ending.today.community.history[0]?.runLanded, 2)
+  assert.equal(ending.today.community.dropped, 1)
+  const retry = await request(Endpoint.Drop, {
+    method: 'POST',
+    payload: {x: 0, dropIndex: 3},
+  })
+  assert.equal(retry.status, 409)
+  assert.deepEqual(await runDrop(2, 0), ending)
+  assert.deepEqual(await runDrop(0, 102), first)
+  assert.deepEqual(await (await request(Endpoint.Today)).json(), ending.today)
+})
+
+test('a slip ends an active run without removing its landed blocks', async () => {
+  openRun()
+  const first = await runDrop(0, centerAim(await getBuild()))
+  const ending = await runDrop(1, 15)
+  assert.equal(ending.result.outcome, 'slipped')
+  assert.equal(ending.today.status, 'played')
+  assert.equal(ending.today.run?.landed, 1)
+  assert.deepEqual(ending.today.community.tower, first.today.community.tower)
+  const next = await request(Endpoint.Drop, {
+    method: 'POST',
+    payload: {x: 0, dropIndex: 2},
+  })
+  assert.equal(next.status, 409)
+})
+
+test('an unfinished run counts for the streak and expires at UTC midnight', async () => {
+  openRun()
+  const first = await runDrop(0, centerAim(await getBuild()))
+  assert.equal(first.today.status, 'build')
+  mock.timers.setTime(Date.parse('2026-12-10T00:00:00Z'))
+  const duplicate = await runDrop(0, 102)
+  assert.deepEqual(duplicate, first)
+  const closed = await request(Endpoint.Drop, {
+    method: 'POST',
+    payload: {x: 0, dropIndex: 1},
+  })
+  assert.equal((await closed.json()).status, 'closed')
+  assert.equal((await (await request(Endpoint.Today)).json()).status, 'closed')
+  setValues(initialTower(otherPost, '2026-12-10'))
+  const next = await request(Endpoint.Drop, {
+    post: 'other',
+    method: 'POST',
+    payload: {x: 102, dropIndex: 0},
+  })
+  const reset: DropResponse = await next.json()
+  assert.equal(reset.status, 'run-drop')
+  assert.equal(reset.today.status, 'played')
+  assert.equal(reset.today.run?.landed, 0)
+  assert.equal(reset.result.streak, 2)
+})
+
+test('concurrent copies of the same run index commit once and return the same response', async () => {
+  openRun()
+  overlapDrops = true
+  const [first, second] = await Promise.all([runDrop(0, 0), runDrop(0, 102)])
+  assert.deepEqual(first, second)
+  assert.ok(transactionConflicts >= 1)
+  assert.equal(first.today.community.builders, 1)
+  assert.equal(first.today.community.history.length, 1)
+})
+
+test('interleaved runs use the tower at each commit and keep independent scores', async () => {
+  openRun()
+  overlapDrops = true
+  const [a, b] = await Promise.all([runDrop(0, 0), runDrop(0, 0, 'bob')])
+  const [early, late] = a.before.builders === 0 ? [a, b] : [b, a]
+  assert.ok(transactionConflicts >= 1)
+  assert.equal(late.before.builders, 1)
+  assert.deepEqual(late.before.tower, early.today.community.tower)
+  const expected = resolveDrop(
+    late.before.tower,
+    late.block,
+    0,
+    dailyWeather(runDate),
+    true,
+  )
+  assert.equal(expected.outcome, 'placed')
+  assert.deepEqual(late.today.community.tower, expected.tower)
+  assert.equal(a.today.status, 'build')
+  assert.equal(b.today.status, 'build')
+  const nextA = await getBuild()
+  assert.deepEqual(nextA.block, a.today.block)
+  assert.deepEqual(nextA.community.tower, late.today.community.tower)
+  const again = await runDrop(1, centerAim(nextA))
+  assert.equal(again.today.status, 'build')
+  assert.equal(again.today.run?.landed, 2)
+  assert.equal(again.today.community.builders, 2)
+  const bobRun = await runDrop(1, 102, 'bob')
+  assert.equal(bobRun.today.status, 'played')
+  assert.equal(bobRun.today.run?.landed, 1)
+  assert.deepEqual(bobRun.before.tower, again.today.community.tower)
+  assert.deepEqual((await getBuild()).run, again.today.run)
+})
+
+test('the leaderboard ranks finished scores and breaks ties by finish order', async () => {
+  openRun()
+  await runDrop(0, 102, 'bob')
+  await runDrop(0, 102)
+  await runDrop(0, centerAim(await getBuild('charlie')), 'charlie')
+  const charlie = await runDrop(1, 102, 'charlie')
+  assert.equal(charlie.today.leaderboard?.rank, 1)
+  const dana = await runDrop(0, 102, 'dana')
+  const top = [
+    {id: 't2_charlie', name: 'Charlie', landed: 1},
+    {id: bob, name: 'Bob', landed: 0},
+    {id: alice, name: 'Alice', landed: 0},
+  ]
+  assert.deepEqual(dana.today.leaderboard, {top, rank: 4})
+  const {leaderboard}: Preview = await (await request(Endpoint.Preview)).json()
+  assert.deepEqual(leaderboard, {top, rank: 3})
+  const reopened: Played = await (await request(Endpoint.Today)).json()
+  assert.deepEqual(reopened.leaderboard, {top, rank: 3})
+  const guest: Preview = await (
+    await request(Endpoint.Preview, {user: 'guest'})
+  ).json()
+  assert.deepEqual(guest.leaderboard, {top, rank: null})
+})
+
+test('gold crowns a specific block when a builder has multiple surviving drops', async () => {
+  openRun()
+  const first = await runDrop(0, centerAim(await getBuild()))
   assert.equal(first.today.community.tower.at(-1)?.precisionOffset, 0)
-  const gold = {id: alice, name: 'Alice'}
+  const gold = {id: alice, name: 'Alice', blockId: first.block.id}
   assert.deepEqual(first.today.community.gold, gold)
 
-  const second = await drop(-3, 'bob')
-  assert.equal(second.status, 'submitted')
-  assert.equal(second.today.community.tower.at(-1)?.precisionOffset, 0)
+  const second = await runDrop(1, centerAim(await getBuild()))
+  assert.equal(second.result.outcome, 'placed')
+  assert.notEqual(second.block.id, first.block.id)
+  assert.equal(second.block.builderId, alice)
   assert.deepEqual(second.before.gold, gold)
   assert.deepEqual(second.today.community.gold, gold)
   const preview: Preview = await (await request(Endpoint.Preview)).json()
   assert.deepEqual(preview.gold, gold)
 
+  await runDrop(2, 102)
   await request(Endpoint.Share, {method: 'POST'})
   const comment = comments[0]
   assert.ok(comment && 'text' in comment)
@@ -619,29 +848,20 @@ test('the crown commits with the first drop and an equally precise drop leaves i
 })
 
 test('a better drop moves gold and a former holder shares the current state', async () => {
-  const date = '2026-12-09'
-  setValues(initialTower(postId, date))
-  mock.timers.setTime(Date.parse(`${date}T10:00:00Z`))
-  const first = await drop(10)
-  assert.equal(first.status, 'submitted')
+  openRun()
+  const first = await runDrop(0, 14)
   assert.equal(first.today.community.gold?.id, alice)
-  const next: Today = await (
-    await request(Endpoint.Today, {user: 'bob'})
-  ).json()
-  assert.equal(next.status, 'build')
-  assert.ok(next.target)
-  const second = await drop(
-    Math.round((next.target[0] + next.target[1]) / 2),
-    'bob',
-  )
-  assert.equal(second.status, 'submitted')
+  const ending = await runDrop(1, 102)
+  const second = await runDrop(0, centerAim(await getBuild('bob')), 'bob')
   assert.equal(second.today.community.gold?.id, bob)
-  const remnant = second.today.community.tower.find(block => block.id === alice)
+  const remnant = second.today.community.tower.find(
+    block => block.id === first.block.id,
+  )
   assert.ok(remnant)
-  assert.equal(remnant.grade, first.today.result.precision?.grade)
+  assert.equal(remnant.grade, first.result.precision?.grade)
   const reopened: Played = await (await request(Endpoint.Today)).json()
   assert.equal(reopened.community.gold?.id, bob)
-  assert.deepEqual(reopened.result, first.today.result)
+  assert.deepEqual(reopened.result, ending.result)
   await request(Endpoint.Share, {method: 'POST'})
   const comment = comments[0]
   assert.ok(comment && 'text' in comment)
@@ -683,16 +903,22 @@ test('a collapse crowns the best surviving block in the same transaction', async
     } satisfies Community),
   )
   mock.timers.setTime(Date.parse(`${date}T10:00:00Z`))
-  const result = await drop(17)
-  assert.equal(result.status, 'submitted')
-  assert.equal(result.today.result.outcome, 'toppled')
+  const result = await runDrop(0, 24)
+  assert.equal(result.result.outcome, 'toppled')
+  assert.equal(result.today.status, 'played')
+  assert.equal(result.today.run?.landed, 0)
   assert.deepEqual(
-    result.today.result.fallen.map(row => row.id),
+    result.result.fallen.map(row => row.id),
     [leader.id],
   )
   assert.deepEqual(result.today.community.gold, {id: second.id, name: 'Second'})
   const preview: Preview = await (await request(Endpoint.Preview)).json()
   assert.deepEqual(preview.gold, result.today.community.gold)
+  const next = await request(Endpoint.Drop, {
+    method: 'POST',
+    payload: {x: 0, dropIndex: 1},
+  })
+  assert.equal(next.status, 409)
 })
 
 function setMilestoneFixture(date: string) {
@@ -725,38 +951,47 @@ function setMilestoneFixture(date: string) {
   mock.timers.setTime(Date.parse(`${date}T10:00:00Z`))
 }
 
-test('a milestone is awarded once and survives a collapse below it', async () => {
-  setMilestoneFixture('2026-12-09')
-  const crossing = await drop(19)
-  assert.equal(crossing.status, 'submitted')
-  assert.equal(crossing.before.highestMilestone, undefined)
-  assert.equal(crossing.today.result.milestone, 100)
-  assert.equal(crossing.today.community.highestMilestone, 100)
-  assert.equal(crossing.today.community.height, 106)
-  assert.deepEqual(crossing.today.community.history[0], {
-    owner: 'Alice',
-    outcome: 'placed',
-    delta: 12,
-    fallen: 0,
-    milestone: 100,
-  })
+test('the run receipt keeps each milestone after a collapse below it', async () => {
+  openRun()
+  let today = await getBuild()
+  const milestones = []
+  while (today.community.height < 400) {
+    assert.ok(today.run && today.run.dropIndex < 40)
+    const drop = await runDrop(today.run.dropIndex, centerAim(today))
+    assert.equal(drop.result.outcome, 'placed')
+    assert.equal(drop.today.status, 'build')
+    if (drop.result.milestone) {
+      milestones.push(drop.result.milestone)
+      assert.equal(
+        drop.today.community.history[0]?.milestone,
+        drop.result.milestone,
+      )
+    }
+    today = drop.today
+  }
+  assert.deepEqual(milestones, [150, 400])
+  assert.ok(today.run)
 
-  const collapse = await drop(59, 'bob')
-  assert.equal(collapse.status, 'submitted')
-  assert.equal(collapse.today.result.outcome, 'toppled')
-  assert.equal(collapse.today.result.milestone, undefined)
-  assert.equal(collapse.today.community.height, 81)
-  assert.equal(collapse.today.community.highestMilestone, 100)
+  const collapse = await runDrop(today.run.dropIndex, -69)
+  assert.equal(collapse.result.outcome, 'toppled')
+  assert.equal(collapse.result.milestone, undefined)
+  assert.ok(collapse.today.community.height < 150)
+  assert.equal(collapse.today.community.highestMilestone, 400)
+  assert.equal(collapse.today.status, 'played')
+  assert.deepEqual(collapse.today.run, {landed: today.run.landed, milestones})
   const preview: Preview = await (await request(Endpoint.Preview)).json()
-  assert.equal(preview.height, 81)
-  assert.equal(preview.highestMilestone, 100)
+  assert.equal(preview.highestMilestone, 400)
   const reopened: Played = await (await request(Endpoint.Today)).json()
-  assert.equal(reopened.result.milestone, 100)
-  assert.deepEqual(
-    reopened.community.history[1],
-    crossing.today.community.history[0],
+  assert.deepEqual(reopened.run, collapse.today.run)
+  await request(Endpoint.Share, {method: 'POST'})
+  const comment = comments[0]
+  assert.ok(comment && 'text' in comment)
+  assert.ok(
+    comment.text.startsWith(
+      `I stacked ${today.run.landed} blocks on today's tower 🏗️`,
+    ),
   )
-  assert.equal((await drop(19)).status, 'already-played')
+  assert.match(comment.text, /I reached Treetops and Rooftops!/)
 })
 
 test('crossing 10 metres on December 8 creates no milestone or gold state', async () => {

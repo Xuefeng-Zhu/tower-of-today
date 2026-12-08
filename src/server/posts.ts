@@ -1,6 +1,7 @@
 import {context, reddit, redis} from '@devvit/web/server'
 import type {T3} from '@devvit/web/shared'
 import {DAY_MS, dayStart, utcDate} from '../shared/api.ts'
+import {hasDailyFeatures} from '../shared/tower.ts'
 import {initialTower} from './db.ts'
 
 type DailyPost = {id: T3; url: string}
@@ -79,7 +80,9 @@ export async function createDailyPost(
       title,
       postData: {dailyTowerDate: date},
       textFallback: {
-        text: 'Build one shared tower, one block per builder each day.',
+        text: hasDailyFeatures(date)
+          ? 'Keep stacking on the shared tower until a block falls. One ranked run per builder each day.'
+          : 'Build one shared tower, one block per builder each day.',
       },
     })
     post = {id: created.id, url: created.url}

@@ -1,8 +1,8 @@
 export const MILESTONES = [
-  {height: 100, name: 'Treetops'},
-  {height: 250, name: 'Rooftops'},
-  {height: 500, name: 'Clouds'},
-  {height: 750, name: 'Stratosphere'},
+  {height: 150, name: 'Treetops'},
+  {height: 400, name: 'Rooftops'},
+  {height: 800, name: 'Clouds'},
+  {height: 1500, name: 'Stratosphere'},
 ] as const
 
 export type MilestoneHeight = (typeof MILESTONES)[number]['height']

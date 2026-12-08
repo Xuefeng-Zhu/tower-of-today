@@ -1,6 +1,7 @@
 import {canRunAsUser, navigateTo, showLoginPrompt} from '@devvit/web/client'
 import {
   type Activity,
+  type Building,
   dailyShapesLine,
   dayStart,
   type Played,
@@ -19,6 +20,7 @@ import {
   windOffset,
 } from '../shared/tower.ts'
 import {getNextTower, getToday, postReceipt, submitResult} from './fetch.ts'
+import {showLeaderboard} from './leaderboard.ts'
 import {showMilestoneProgress} from './milestones.ts'
 import {practiceBase, practiceDrop, practiceSwing} from './practice.ts'
 import {createSound} from './sound.ts'
@@ -61,6 +63,7 @@ const dateLabel = new Intl.DateTimeFormat('en', {
 const nameList = new Intl.ListFormat('en', {type: 'conjunction'})
 const IDLE_DURATION = 6500
 const DROP_DURATION = {placed: 1.52, toppled: 1.9, slipped: 1.37, missed: 1.25}
+const RUN_PLACED_DURATION = 0.86
 const IMPACT_LABEL = {
   placed: 'Checking the joint…',
   toppled: 'Joint gave way!',
@@ -74,7 +77,7 @@ type Practice = {
 }
 type ActiveDrop = DropAnimation &
   (
-    | {kind: 'daily'; today: Played}
+    | {kind: 'daily'; today: Building | Played}
     | ({kind: 'practice'} & ReturnType<typeof practiceDrop>)
   )
 
@@ -198,7 +201,7 @@ function positionTourGold() {
   tourGold.hidden = true
   for (const block of tower) {
     above -= block.height
-    if (block.id !== gold?.id) continue
+    if (block.id !== (gold?.blockId ?? gold?.id)) continue
     const bounds = tourBlockBounds(stage.clientWidth, block, above)
     for (const [key, value] of Object.entries(bounds))
       tourGold.style.setProperty(key, `${value}px`)
@@ -226,7 +229,10 @@ function setPhase(next: Phase) {
   action.hidden = next === 'loading'
   warmUpButton.hidden = !(practicing || canTour || next === 'play')
   $('manifest').hidden = !usingCrane
-  $('latest-drop').hidden = practicing
+  const usingRun =
+    usingCrane && !practicing && today?.status === 'build' && !!today.run
+  $('run-count').hidden = $('next-piece').hidden = !usingRun
+  $('latest-drop').hidden = practicing || usingRun
   $('receipt').hidden = !result
   $('practice-result').hidden = !practiceResult
   $('history').hidden = !touring
@@ -237,7 +243,11 @@ function setPhase(next: Phase) {
   $('wind').hidden = !usingCrane || !!today?.weather
   weatherHud.hidden = !usingCrane || !today?.weather
   weatherHud.textContent = today?.weather ? weatherLegend(today.weather) : ''
-  milestones.hidden = unavailable || practicing || !today?.weather
+  milestones.hidden =
+    unavailable ||
+    practicing ||
+    !today?.weather ||
+    (result && !!today.leaderboard)
   $('tour-open').hidden = !canTour
   $('early-site').hidden =
     practicing ||
@@ -276,7 +286,14 @@ function setPhase(next: Phase) {
     idleSince = performance.now()
     visibleX = craneX(0)
     updateAim(false)
-    setAction(practicing ? 'Start practice swing' : 'Start crane', '→')
+    setAction(
+      practicing
+        ? 'Start practice swing'
+        : today?.status === 'build' && today.run?.landed
+          ? 'Resume crane'
+          : 'Start crane',
+      '→',
+    )
   } else if (next === 'play') {
     startedAt = performance.now()
     visibleX = craneX(0)
@@ -309,6 +326,12 @@ function setPhase(next: Phase) {
 }
 
 function activityText(entry: Activity) {
+  if (entry.runLanded !== undefined && entry.outcome !== 'toppled') {
+    if (entry.outcome === 'placed')
+      return `stacked ${entry.runLanded} in this run`
+    if (entry.runLanded > 0)
+      return `stacked ${entry.runLanded} before the wobble`
+  }
   switch (entry.outcome) {
     case 'placed':
       return `added ${meters(entry.delta)}`
@@ -321,13 +344,13 @@ function activityText(entry: Activity) {
   }
 }
 
-function showPiece(block: Piece) {
+function showPiece(block: Piece, prefix: 'piece' | 'next-piece' = 'piece') {
   const shape = SHAPES[block.shape]
-  $('piece-name').textContent = shape.name
+  $(`${prefix}-name`).textContent = shape.name
   const path = shape.vertices.map(
     ([x, y]) => `${(x + 0.5) * 100}% ${(1 - y) * 100}%`,
   )
-  const icon = $('piece-icon')
+  const icon = $(`${prefix}-icon`)
   icon.dataset.shape = block.shape
   icon.style.setProperty('--piece-path', `polygon(${path.join(', ')})`)
 }
@@ -346,7 +369,17 @@ function updateHud(community = today?.community) {
     'aria-description',
     `Tower height ${meters(community.height)}. ${community.builders} builders.`,
   )
-  if (today.status === 'build') showPiece(today.block)
+  $('game-rule').textContent = today.leaderboard
+    ? 'One run a day'
+    : 'One block a day'
+  game.toggleAttribute('data-runs', !!today.leaderboard)
+  if (today.status === 'build' && !practice) {
+    showPiece(today.block)
+    if (today.run) {
+      $('run-count').textContent = `Run: ${today.run.landed}`
+      showPiece(today.run.nextBlock, 'next-piece')
+    }
+  }
   if (today.weather) {
     game.dataset.weather = today.weather.kind
     showMilestoneProgress(
@@ -410,16 +443,18 @@ function prepareTour() {
     const name = document.createElement('strong')
     const detail = document.createElement('span')
     const milestone = milestoneName(entry.milestone)
-    name.textContent = milestone ? `u/${entry.owner}` : `@${entry.owner}`
+    name.textContent =
+      milestone ||
+      (entry.runLanded !== undefined && entry.outcome !== 'toppled')
+        ? `u/${entry.owner}`
+        : `@${entry.owner}`
     detail.textContent = milestone
       ? `lifted the tower into the ${milestone}`
       : activityText(entry)
     row.dataset.outcome = entry.outcome
     row.append(name)
-    if (milestone) {
-      row.dataset.milestone = ''
-      row.append(' ')
-    }
+    if (milestone) row.dataset.milestone = ''
+    if (milestone || entry.runLanded !== undefined) row.append(' ')
     row.append(detail)
     return row
   })
@@ -430,8 +465,10 @@ function prepareTour() {
   let level = community.height
   const owners = [...community.tower].reverse().map(block => {
     const item = document.createElement('li')
-    const you = block.id === player?.id ? 'Your block, ' : ''
-    const crowned = block.id === gold?.id ? 'Gold block, ' : ''
+    const you =
+      (block.builderId ?? block.id) === player?.id ? 'Your block, ' : ''
+    const crowned =
+      block.id === (gold?.blockId ?? gold?.id) ? 'Gold block, ' : ''
     const owner = block.owner ? `@${block.owner}` : 'Stone foundation'
     item.textContent = `${you}${crowned}${owner} at ${meters(level)}`
     level -= block.height
@@ -447,17 +484,19 @@ function holdsGold(played: Played) {
 
 function showResult(moveFocus = true) {
   if (today?.status !== 'played') return
-  const {result, community} = today
+  const {result, community, run} = today
   posted = today.shared
   if (!moveFocus) focus = 0
   const [title, score] = resultText(result)
   game.dataset.outcome = result.outcome
   const precision = result.precision
   game.dataset.grade = precision?.grade ?? ''
-  $('outcome').textContent = precision?.grade ?? title
+  $('outcome').textContent = run
+    ? `You stacked ${run.landed} in a row`
+    : (precision?.grade ?? title)
   $('result-label').textContent =
-    precision?.grade === 'MISS' ? title : 'Your daily drop'
-  showOffset($('precision'), precision)
+    run || precision?.grade === 'MISS' ? title : 'Your daily drop'
+  showOffset($('precision'), run ? undefined : precision)
   const shapes = $('receipt-shapes')
   shapes.textContent = dailyShapesLine(today.date)
   shapes.hidden = !shapes.textContent
@@ -465,12 +504,18 @@ function showResult(moveFocus = true) {
   weather.textContent = today.weather ? weatherLabel(today.weather) : ''
   weather.hidden = !weather.textContent
   $('receipt-gold').hidden = !holdsGold(today)
-  const milestone = milestoneName(result.milestone)
+  const reached = run
+    ? run.milestones.map(milestoneName).filter(name => name !== undefined)
+    : []
+  const milestone = run
+    ? nameList.format(reached)
+    : milestoneName(result.milestone)
   const milestoneReceipt = $('receipt-milestone')
   milestoneReceipt.textContent = milestone
     ? `You lifted the tower into the ${milestone}!`
     : ''
   milestoneReceipt.hidden = !milestone
+  $('score').hidden = !!run
   $('score').textContent = score
   $('score').setAttribute('aria-label', `Height change: ${score}`)
   const fallen = result.fallen.map(row => `@${row.owner}`)
@@ -494,9 +539,34 @@ function showResult(moveFocus = true) {
   $('result-builders').textContent =
     community.builders + (community.builders === 1 ? ' builder' : ' builders')
   $('result-streak').textContent = days(result.streak)
+  showLeaderboard($('receipt-leaderboard'), today.leaderboard)
   updateHud()
   setPhase('result')
   if (moveFocus) $('outcome').focus({preventScroll: true})
+}
+
+async function refreshRunReceipt() {
+  const shown = today
+  if (
+    shown?.status !== 'played' ||
+    !shown.run ||
+    phase !== 'result' ||
+    practice
+  )
+    return
+  const latest = await getToday().catch(() => null)
+  if (
+    today !== shown ||
+    phase !== 'result' ||
+    practice ||
+    latest?.status !== 'played'
+  )
+    return
+  today = latest
+  $('receipt-gold').hidden = !holdsGold(latest)
+  showLeaderboard($('receipt-leaderboard'), latest.leaderboard)
+  updateHud()
+  scheduleFrame()
 }
 
 function scheduleFrame() {
@@ -551,18 +621,32 @@ function render(now: number) {
   }
   if (drop) {
     const elapsed = Math.max(0, now - drop.lastFrame) / 1000
-    drop.age += elapsed * (reduced ? 2.5 : 1)
+    drop.age +=
+      (drop.runMode ? Math.min(elapsed, 0.12) : elapsed) * (reduced ? 2.5 : 1)
     drop.lastFrame = now
     if (!drop.landed && drop.age >= IMPACT) {
       drop.landed = true
       land(drop.result)
     }
-    if (drop.age >= DROP_DURATION[drop.result.outcome]) {
+    const duration =
+      drop.runMode && drop.result.outcome === 'placed'
+        ? RUN_PLACED_DURATION
+        : DROP_DURATION[drop.result.outcome]
+    if (drop.age >= duration) {
       const finished = drop
       drop = null
       if (finished.kind === 'daily') {
         today = finished.today
-        showResult()
+        if (today.status === 'build') {
+          updateHud()
+          $('announcement').textContent =
+            `Run: ${today.run?.landed}. Next block ready.`
+          setPhase('play')
+          action.focus({preventScroll: true})
+        } else {
+          showResult()
+          void refreshRunReceipt()
+        }
       } else if (practice) {
         practice.stack = finished.stack
         const grade = $('practice-grade')
@@ -656,8 +740,16 @@ async function releaseBlock() {
   }
 
   try {
-    const response = await submitResult({x})
-    if (response.status === 'submitted') {
+    const run = today?.status === 'build' ? today.run : undefined
+    const input = run ? {x, dropIndex: run.dropIndex} : {x}
+    const response = await submitResult(input).catch(error => {
+      if (!run) throw error
+      return submitResult(input)
+    })
+    if (response.status === 'submitted' || response.status === 'run-drop') {
+      const result =
+        response.status === 'run-drop' ? response.result : response.today.result
+      const gold = response.today.community.gold
       drop = {
         kind: 'daily',
         lastFrame: performance.now(),
@@ -665,8 +757,9 @@ async function releaseBlock() {
         landed: false,
         before: response.before,
         block: response.block,
-        goldIdAfter: response.today.community.gold?.id,
-        result: response.today.result,
+        goldIdAfter: gold?.blockId ?? gold?.id,
+        runMode: response.status === 'run-drop',
+        result,
         today: response.today,
       }
       updateHud(response.before)
@@ -741,6 +834,7 @@ async function share(event: MouseEvent) {
     if (latest?.status === 'played') {
       today = latest
       $('receipt-gold').hidden = !holdsGold(latest)
+      showLeaderboard($('receipt-leaderboard'), latest.leaderboard)
       updateHud()
       scheduleFrame()
     }
@@ -748,6 +842,7 @@ async function share(event: MouseEvent) {
       today.date,
       today.result,
       holdsGold(today),
+      today.run,
     )
     await copyReceipt()
   } finally {
@@ -905,6 +1000,9 @@ new ResizeObserver(() => {
 }).observe(stage)
 reducedMotion.addEventListener('change', scheduleFrame)
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) updateCountdown()
+  if (!document.hidden) {
+    updateCountdown()
+    void refreshRunReceipt()
+  }
 })
 void openSite()

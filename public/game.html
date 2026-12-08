@@ -18,7 +18,7 @@
         <div class="brand">
           <div class="edition">
             <i class="site-mark" aria-hidden="true"></i>
-            <span>One block a day</span>
+            <span id="game-rule">One block a day</span>
             <time id="date"></time>
           </div>
           <h1>Daily Tower<span aria-hidden="true">.</span></h1>
@@ -46,6 +46,7 @@
             Warm-up · doesn't count
           </p>
           <div class="hud-side" id="hud-side">
+            <p class="run-count" id="run-count" hidden></p>
             <p class="crew-count" id="crew-count">
               <strong id="builders">–</strong
               ><span id="builder-label">builders</span>
@@ -128,6 +129,17 @@
               <p class="manifest-value" id="piece-name"></p>
             </div>
           </div>
+          <div class="piece" id="next-piece" hidden>
+            <span
+              class="piece-icon"
+              id="next-piece-icon"
+              aria-hidden="true"
+            ></span>
+            <div>
+              <p class="label">Next block</p>
+              <p class="manifest-value" id="next-piece-name"></p>
+            </div>
+          </div>
           <div class="latest" id="latest-drop">
             <p class="label">Last drop</p>
             <p class="manifest-value" id="latest"></p>
@@ -202,6 +214,18 @@
               <dd id="result-streak"></dd>
             </div>
           </dl>
+          <section
+            class="leaderboard"
+            id="receipt-leaderboard"
+            aria-labelledby="receipt-runs"
+            hidden
+          >
+            <div class="leaderboard-head">
+              <h3 class="label" id="receipt-runs">Top runs today</h3>
+              <p class="your-rank" hidden></p>
+            </div>
+            <ol></ol>
+          </section>
         </section>
 
         <section

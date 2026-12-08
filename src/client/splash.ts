@@ -6,6 +6,7 @@ import {
   weatherLegend,
 } from '../shared/api.ts'
 import {getPreview} from './fetch.ts'
+import {showLeaderboard} from './leaderboard.ts'
 import {showMilestoneProgress} from './milestones.ts'
 import {drawPreview} from './yard.ts'
 
@@ -25,6 +26,8 @@ const gold = element<HTMLElement>('#splash-gold')
 const milestones = element<HTMLElement>('#splash-milestones')
 const note = element<HTMLElement>('#splash-note')
 const canvas = element<HTMLCanvasElement>('#splash-yard')
+const board = element('#splash-leaderboard')
+const bestRun = element('#splash-best-run')
 const formatDate = new Intl.DateTimeFormat('en', {
   month: 'short',
   day: 'numeric',
@@ -67,11 +70,17 @@ async function refresh() {
       )
       document.body.dataset.weather = preview.weather.kind
     }
+    document.body.toggleAttribute('data-runs', !!preview.leaderboard)
+    showLeaderboard(board, preview.leaderboard, bestRun)
     label.textContent = preview.played
       ? 'See your result'
       : !preview.open || !preview.signedIn
         ? 'Tour tower'
-        : 'Add your block'
+        : preview.runActive
+          ? 'Resume your run'
+          : preview.leaderboard
+            ? 'Start your run'
+            : 'Add your block'
     note.textContent = !preview.open
       ? 'This tower has closed for drops.'
       : !preview.signedIn

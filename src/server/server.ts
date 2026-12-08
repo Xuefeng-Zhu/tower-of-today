@@ -2,6 +2,7 @@ import type {IncomingMessage, ServerResponse} from 'node:http'
 import {context, reddit, redis, type TaskResponse} from '@devvit/web/server'
 import type {T3, TriggerResponse, UiResponse} from '@devvit/web/shared'
 import {
+  type DropInput,
   Endpoint,
   type ErrorRsp,
   type NextTower,
@@ -49,10 +50,12 @@ async function route(req: IncomingMessage, rsp: ServerResponse): Promise<void> {
       if (!postId) return fail(rsp, 404, 'Tower not found.')
       const player = await currentBuilder()
       if (!player) return fail(rsp, 401, 'Log in to build.')
-      const x = await readAim(req)
-      if (x === null) return fail(rsp, 400, 'Invalid drop position.')
-      const response = await submitDrop(postId, player, x)
+      const drop = await readAim(req)
+      if (!drop) return fail(rsp, 400, 'Invalid drop position.')
+      const response = await submitDrop(postId, player, drop)
       if (!response) return fail(rsp, 404, 'Tower not found.')
+      if ('error' in response)
+        return fail(rsp, response.statusCode, response.error)
       return writeJson(rsp, response)
     }
     case `POST ${Endpoint.Share}`: {
@@ -116,7 +119,12 @@ async function shareReceipt(
   try {
     const comment = await reddit.submitComment({
       id: postId,
-      text: resultShareText(receipt.date, receipt.result, receipt.holdsGold),
+      text: resultShareText(
+        receipt.date,
+        receipt.result,
+        receipt.holdsGold,
+        receipt.run,
+      ),
       runAs: 'USER',
     })
     const matches = comment.authorId
@@ -141,7 +149,7 @@ async function shareReceipt(
   }
 }
 
-async function readAim(req: IncomingMessage): Promise<number | null> {
+async function readAim(req: IncomingMessage): Promise<DropInput | null> {
   const chunks: Buffer[] = []
   let bytes = 0
   for await (const chunk of req) {
@@ -151,16 +159,19 @@ async function readAim(req: IncomingMessage): Promise<number | null> {
   if (bytes > 128) return null
   try {
     const input: unknown = JSON.parse(Buffer.concat(chunks).toString())
-    if (
-      !input ||
-      typeof input !== 'object' ||
-      !('x' in input) ||
-      Object.keys(input).length !== 1
-    )
-      return null
+    if (!input || typeof input !== 'object' || !('x' in input)) return null
+    const keys = Object.keys(input)
     const {x} = input
-    return typeof x === 'number' && Number.isInteger(x) && Math.abs(x) <= TRAVEL
-      ? x || 0
+    if (typeof x !== 'number' || !Number.isInteger(x) || Math.abs(x) > TRAVEL)
+      return null
+    if (keys.length === 1) return {x: x || 0}
+    if (keys.length !== 2 || !('dropIndex' in input)) return null
+    const {dropIndex} = input
+    return typeof dropIndex === 'number' &&
+      Number.isSafeInteger(dropIndex) &&
+      dropIndex >= 0 &&
+      dropIndex < Number.MAX_SAFE_INTEGER
+      ? {x: x || 0, dropIndex}
       : null
   } catch {
     return null

@@ -138,6 +138,7 @@ export type Material = 0 | 1 | 2 | 3 | 4 | 5
 const MATERIALS = [0, 1, 2, 3, 4, 5] as const
 
 export type Builder = {id: string; name: string}
+export type Gold = Builder & {blockId?: string}
 export type Piece = {
   shape: ShapeId
   width: number
@@ -145,6 +146,7 @@ export type Piece = {
   tone: Material
   id: string
   owner: string | null
+  builderId?: string
 }
 type LandingGrade = 'PERFECT' | 'GOOD' | 'CLOSE'
 export type Block = Piece & {
@@ -245,7 +247,21 @@ export function randomPiece(
   }
 }
 
-export function playerBlock(date: string, player: Builder): Piece {
+export function playerBlock(
+  date: string,
+  player: Builder,
+  dropIndex?: number,
+): Piece {
+  if (dropIndex !== undefined && hasDailyFeatures(date)) {
+    const id = `${player.id}:${dropIndex}`
+    const random = seededRandom(`tower:run:piece:${date}:${id}`)
+    return {
+      ...randomPiece(date, random),
+      id,
+      owner: player.name,
+      builderId: player.id,
+    }
+  }
   const random = seededRandom(
     `tower:v${pieceVersion(date)}:piece:${date}:${player.id}`,
   )
@@ -376,6 +392,7 @@ export function landingWindow(
   tower: readonly Block[],
   block: Piece,
   weather: Weather | null = null,
+  runMode = false,
 ): LandingWindow | null {
   let left: number | null = null
   let right = 0
@@ -393,22 +410,28 @@ export function landingWindow(
 
   // Trim both sides equally and keep any physically safe window below the floor.
   const builtHeight = Math.max(0, towerHeight(tower) - FOUNDATION_HEIGHT)
-  const maxTrim = Math.max(
-    0,
-    Math.floor((right - left - MIN_BRACKET_WIDTH) / 2),
+  const aboveEarlyTower = runMode ? Math.max(0, builtHeight - 150) : 0
+  const minWidth = runMode
+    ? Math.max(18, MIN_BRACKET_WIDTH - Math.floor(aboveEarlyTower / 55))
+    : MIN_BRACKET_WIDTH
+  const maxTrim = Math.max(0, Math.floor((right - left - minWidth) / 2))
+  const trim = Math.min(
+    Math.floor((builtHeight + aboveEarlyTower) / 10),
+    maxTrim,
   )
-  const trim = Math.min(Math.floor(builtHeight / 10), maxTrim)
   return [left + trim, right - trim]
 }
 
-export function pickGold(tower: readonly Block[]): Builder | undefined {
-  let best: Builder | undefined
+export function pickGold(tower: readonly Block[]): Gold | undefined {
+  let best: Gold | undefined
   let bestOffset = Infinity
   // The surviving stack is in build order, so exact ties favor the earlier drop.
-  for (const {id, owner, precisionOffset} of tower) {
+  for (const {id, owner, builderId, precisionOffset} of tower) {
     if (owner === null || precisionOffset === undefined) continue
     if (precisionOffset >= bestOffset) continue
-    best = {id, name: owner}
+    best = builderId
+      ? {id: builderId, name: owner, blockId: id}
+      : {id, name: owner}
     bestOffset = precisionOffset
   }
   return best
@@ -435,10 +458,11 @@ export function resolveDrop(
   piece: Piece,
   x: number,
   weather: Weather | null = null,
+  runMode = false,
 ): Drop {
   const offset = windOffset(weather)
   const block: Block = {...piece, x: offset ? x + offset : x}
-  const target = landingWindow(tower, piece, weather)
+  const target = landingWindow(tower, piece, weather, runMode)
   let placement = resolvePlacement(tower, block, weather)
   if (
     placement.outcome === 'placed' &&

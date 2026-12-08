@@ -30,6 +30,7 @@ export type DropAnimation = {
   before: Pick<Community, 'tower' | 'height' | 'gold'>
   block: Piece
   goldIdAfter?: string
+  runMode?: boolean
   result: Pick<
     Result,
     | 'x'
@@ -77,10 +78,10 @@ const ICE_MATERIAL = ['#aed7e7', '#ebfaff', '#688da8']
 const ICE_PLAYER_MATERIAL = ['#c8e7f7', '#f3fcff', '#739db7']
 const GOLD_MATERIAL = ['#f6c450', '#ffe59c', '#aa6a24']
 const MILESTONE_TINTS = {
-  100: '#22865a45',
-  250: '#4c72c267',
-  500: '#79add763',
-  750: '#3f2b849e',
+  Treetops: '#22865a45',
+  Rooftops: '#4c72c267',
+  Clouds: '#79add763',
+  Stratosphere: '#3f2b849e',
 }
 export const IMPACT = 0.61
 export const TOUR_SCALE = 3.45
@@ -311,7 +312,7 @@ function milestoneBackdrop(
 ) {
   for (const mark of MILESTONES) {
     if (towerHeight < mark.height) break
-    ctx.fillStyle = MILESTONE_TINTS[mark.height]
+    ctx.fillStyle = MILESTONE_TINTS[mark.name]
     ctx.fillRect(0, 0, width, clamp(ground - mark.height * scale, 0, height))
   }
 }
@@ -683,7 +684,7 @@ export function createYard(canvas: HTMLCanvasElement) {
     const pixelX = (position: number) => center + position * sx
     const outcome = result?.outcome
     const impact = drop && drop.age >= IMPACT
-    const goldId = impact ? drop.goldIdAfter : gold?.id
+    const goldId = impact ? drop.goldIdAfter : (gold?.blockId ?? gold?.id)
     const aftermath = impact ? drop.age - IMPACT : 0
     const toppling = Boolean(impact && outcome === 'toppled')
     const lostHeight = toppling && result ? -result.delta : 0
@@ -700,6 +701,10 @@ export function createYard(canvas: HTMLCanvasElement) {
       ? TOUR_TOP - tourOffset
       : (groundOverview - measuredHeight * overview) * (1 - focus) +
         clamp(height * 0.57, 158, 270) * focus
+    if (impact && drop.runMode && outcome === 'placed') {
+      const lift = reduced ? 1 : 1 - (1 - clamp(aftermath / 0.24, 0, 1)) ** 2
+      crownY += drop.block.height * sy * lift
+    }
     if (toppling && !reduced && crownY + lostHeight * sy > height - 54) {
       // Pull back when the failed joint sits below the usual landing shot.
       const wideCrown = Math.max(141, crownY - 42)
@@ -761,7 +766,7 @@ export function createYard(canvas: HTMLCanvasElement) {
       level += row.height
       if (bottom - row.height * sy > clipBottom + 8) continue
       const heightAbove = tower.length - 1 - index
-      const you = row.id === playerId
+      const you = (row.builderId ?? row.id) === playerId
       const falling = index >= cut
       let px = pixelX(row.x)
       let py = bottom
@@ -907,6 +912,11 @@ export function createYard(canvas: HTMLCanvasElement) {
             crowned: block.id === goldId,
           },
         )
+      } else if (reduced && drop.runMode) {
+        artwork(ctx, block, start + direction * 22, baseY + 24, sx, sy, {
+          highlighted: true,
+          frosty,
+        })
       } else if (!reduced) {
         const t = toppling ? collapseAge : slipAge
         const speed = outcome === 'missed' ? 18 : 95
@@ -955,21 +965,29 @@ export function drawPreview(canvas: HTMLCanvasElement, preview?: Preview) {
   const center = width * 0.5
   const sx = Math.min(1.4, width / 222)
   const measuredHeight = crown.reduce((sum, block) => sum + block.height, 0)
-  const sy = Math.min(2.65, (height - 52) / Math.max(16, measuredHeight))
-  let bottom = height - 20
+  const compact = height < 72
+  const baseY = height - (compact ? 7 : 20)
+  const rail = compact ? 9 : 18
+  const rulerTop = compact ? 17 : 37
+  const sy = clamp(
+    (height - (compact ? 24 : 52)) / Math.max(16, measuredHeight),
+    0.12,
+    2.65,
+  )
+  let bottom = baseY
   if (preview?.weather) {
     const ground = bottom + (preview.height - measuredHeight) * sy
     milestoneBackdrop(ctx, width, height, ground, sy, preview.height)
   }
-  ruler(ctx, 37, height - 17, bottom, sy, measuredHeight)
+  ruler(ctx, rulerTop, bottom + (compact ? 2 : 3), bottom, sy, measuredHeight)
   if (crown[0]?.id === 'foundation-base')
     foundation(ctx, width, center, bottom, sx)
   for (const block of crown) {
     artwork(ctx, block, center + block.x * sx, bottom, sx, sy, {
       frosty: preview?.weather?.kind === 'ice',
-      crowned: block.id === preview?.gold?.id,
+      crowned: block.id === (preview?.gold?.blockId ?? preview?.gold?.id),
     })
     bottom -= block.height * sy
   }
-  crane(ctx, width, 18, null)
+  crane(ctx, width, rail, null)
 }
