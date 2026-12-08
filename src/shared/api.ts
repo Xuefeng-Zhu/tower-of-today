@@ -13,6 +13,7 @@ import type {
 import {dailyShapeSet, dailyWeather, SHAPES} from './tower.ts'
 
 export const DAY_MS = 86_400_000
+export const CRANE_TURN_MS = 10_000
 
 export function utcDate(timestamp = Date.now()): string {
   return new Date(timestamp).toISOString().slice(0, 10)
@@ -60,6 +61,37 @@ export type Leaderboard = {top: RunScore[]; rank: number | null}
 export type RunProgress = {landed: number; dropIndex: number}
 export type RunReceipt = {landed: number; milestones: MilestoneHeight[]}
 
+export type CraneHolder = {
+  player: Builder
+  block: Piece
+  dropIndex: number
+  lease: number
+  expiresAt: number
+}
+export type CraneView = {
+  revision: number
+  towerVersion: number
+  serverTime: number
+  holder: CraneHolder | null
+  queue: Builder[]
+}
+export type LiveDrop = {
+  player: Builder
+  block: Piece
+  result: Omit<Result, 'streak' | 'fallen'> & {
+    fallen: Array<Pick<Block, 'id' | 'owner'>>
+  }
+}
+export type CraneUpdate = {
+  crane: CraneView
+  community?: Community
+  drop?: LiveDrop
+}
+export type CraneEvent = Pick<CraneUpdate, 'crane' | 'drop'> & {
+  // A drop preserves the base of the previous tower and may add one block.
+  change?: Omit<Community, 'tower'> & {retained: number; placed?: Block}
+}
+
 export type Preview = Pick<
   Community,
   'height' | 'builders' | 'gold' | 'highestMilestone'
@@ -72,6 +104,7 @@ export type Preview = Pick<
   weather?: Weather
   leaderboard?: Leaderboard
   runActive?: boolean
+  buildingNow?: number
 }
 
 export type TowerView = {
@@ -80,6 +113,7 @@ export type TowerView = {
   community: Community
   weather?: Weather
   leaderboard?: Leaderboard
+  towerVersion?: number
 }
 export type Building = TowerView & {
   status: 'build'
@@ -99,7 +133,7 @@ export type Today =
   | Building
   | Played
   | (TowerView & {status: 'guest' | 'closed'; player: Builder | null})
-export type DropInput = {x: number; dropIndex?: number}
+export type DropInput = {x: number; dropIndex?: number; lease?: number}
 export type RunDrop = {
   status: 'run-drop'
   today: Building | Played
@@ -107,6 +141,7 @@ export type RunDrop = {
   block: Piece
   result: Result
   dropIndex: number
+  crane?: CraneView
 }
 export type DropResponse =
   | {status: 'submitted'; today: Played; before: Community; block: Piece}
@@ -186,6 +221,7 @@ export const Endpoint = {
   Preview: '/api/preview',
   Today: '/api/today',
   Drop: '/api/drop',
+  Crane: '/api/crane',
   Share: '/api/share',
   Next: '/api/next',
   OnAppInstall: '/internal/on/app/install',

@@ -382,6 +382,7 @@ h1 span {
 }
 
 .aim,
+.turn-status,
 .tour-position {
   position: absolute;
   z-index: 1;
@@ -406,6 +407,24 @@ h1 span {
   text-align: center;
   pointer-events: none;
   transform: translateX(-50%);
+}
+
+.turn-status {
+  bottom: 50px;
+  display: grid;
+  gap: 2px;
+  min-height: 0;
+  border-color: #597d83;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.turn-status[data-your-turn] {
+  color: var(--lime);
+}
+
+.turn-status span:empty {
+  display: none;
 }
 
 .aim-bracket {

@@ -25,6 +25,7 @@ const weather = element<HTMLElement>('#splash-weather')
 const gold = element<HTMLElement>('#splash-gold')
 const milestones = element<HTMLElement>('#splash-milestones')
 const note = element<HTMLElement>('#splash-note')
+const activity = element<HTMLElement>('#splash-activity')
 const canvas = element<HTMLCanvasElement>('#splash-yard')
 const board = element('#splash-leaderboard')
 const bestRun = element('#splash-best-run')
@@ -34,12 +35,17 @@ const formatDate = new Intl.DateTimeFormat('en', {
   timeZone: 'UTC',
 })
 let preview: Preview | undefined
+let refreshTimer = 0
+let refreshing = false
 
 function redraw() {
   drawPreview(canvas, preview)
 }
 
 async function refresh() {
+  if (refreshing) return
+  refreshing = true
+  clearTimeout(refreshTimer)
   try {
     preview = await getPreview()
     date.dateTime = preview.date
@@ -51,6 +57,10 @@ async function refresh() {
       preview.builders,
     )
     stats.hidden = false
+    activity.textContent = preview.buildingNow
+      ? `${preview.buildingNow} building now`
+      : ''
+    activity.hidden = !activity.textContent
     shapes.textContent = dailyShapesLine(
       preview.date,
       preview.weather ? 'Shapes' : undefined,
@@ -96,7 +106,10 @@ async function refresh() {
       note.textContent = 'Live stats are unavailable.'
     }
   } finally {
+    refreshing = false
     button.disabled = false
+    if (preview?.open && preview.leaderboard && !document.hidden)
+      refreshTimer = window.setTimeout(() => void refresh(), 6000)
   }
 }
 
@@ -106,4 +119,8 @@ button.addEventListener('click', event => {
 
 new ResizeObserver(redraw).observe(canvas)
 window.addEventListener('focus', () => void refresh())
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) clearTimeout(refreshTimer)
+  else void refresh()
+})
 void refresh()

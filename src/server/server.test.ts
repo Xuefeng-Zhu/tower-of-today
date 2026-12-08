@@ -2,11 +2,20 @@ import assert from 'node:assert/strict'
 import {createServer} from 'node:http'
 import type {AddressInfo} from 'node:net'
 import {after, afterEach, before, beforeEach, mock, test} from 'node:test'
-import {type Context, reddit, redis, runWithContext} from '@devvit/web/server'
+import {
+  type Context,
+  realtime,
+  reddit,
+  redis,
+  runWithContext,
+} from '@devvit/web/server'
 import type {T2, T3} from '@devvit/web/shared'
 import {
   type Building,
   type Community,
+  CRANE_TURN_MS,
+  type CraneEvent,
+  type CraneUpdate,
   type DropResponse,
   Endpoint,
   type NextTower,
@@ -51,6 +60,8 @@ const postId: T3 = 't3_tower'
 const otherPost: T3 = 't3_other'
 const alice: T2 = 't2_alice'
 const bob: T2 = 't2_bob'
+const charlie: T2 = 't2_charlie'
+const dana: T2 = 't2_dana'
 const users = {alice: 'Alice', bob: 'Bob', charlie: 'Charlie', dana: 'Dana'}
 type TestUser = keyof typeof users
 const runDate = '2026-12-09'
@@ -63,6 +74,8 @@ let posts: TestPublication[] = []
 let comments: Parameters<typeof reddit.submitComment>[0][] = []
 let commentMode: 'user' | 'denied' | 'app' = 'user'
 let appCommentsDeleted = 0
+let broadcasts: {channel: string; event: CraneEvent}[] = []
+let realtimeFails = false
 
 function setValue(key: string, value: string) {
   keys.set(key, value)
@@ -149,6 +162,10 @@ before(async () => {
       async discard() {},
     }
   })
+  mock.method(realtime, 'send', async (channel: string, event: CraneEvent) => {
+    if (realtimeFails) throw new Error('Realtime unavailable')
+    broadcasts.push({channel, event})
+  })
 
   mock.method(
     reddit,
@@ -201,6 +218,8 @@ beforeEach(() => {
   comments = []
   commentMode = 'user'
   appCommentsDeleted = 0
+  broadcasts = []
+  realtimeFails = false
   setValues(initialTower(postId, date))
   setValues(initialTower(otherPost, date))
 })
@@ -249,16 +268,54 @@ function openRun(date = runDate) {
   mock.timers.setTime(Date.parse(`${date}T10:00:00Z`))
 }
 
-async function runDrop(dropIndex: number, x: number, user: TestUser = 'alice') {
-  const response = await request(Endpoint.Drop, {
+function requestRunDrop(
+  dropIndex: number,
+  x: number,
+  user: TestUser,
+  lease?: number,
+) {
+  return request(Endpoint.Drop, {
     method: 'POST',
-    payload: {x, dropIndex},
+    payload: {x, dropIndex, ...(lease === undefined ? {} : {lease})},
     user,
   })
+}
+
+async function runDrop(
+  dropIndex: number,
+  x: number,
+  user: TestUser = 'alice',
+  lease?: number,
+) {
+  const response = await requestRunDrop(dropIndex, x, user, lease)
   assert.equal(response.status, 200)
   const result: DropResponse = await response.json()
   assert.equal(result.status, 'run-drop')
   return result
+}
+
+function requestCrane({
+  user = 'alice',
+  join,
+  after = 0,
+  post,
+}: {
+  user?: TestUser | 'guest'
+  join?: number
+  after?: number
+  post?: 'other'
+} = {}) {
+  const query = new URLSearchParams({after: String(after)})
+  if (join !== undefined) query.set('join', String(join))
+  return request(`${Endpoint.Crane}?${query}`, {method: 'POST', user, post})
+}
+
+async function craneState(
+  options?: Parameters<typeof requestCrane>[0],
+): Promise<CraneUpdate> {
+  const response = await requestCrane(options)
+  assert.equal(response.status, 200)
+  return response.json()
 }
 
 async function getBuild(user: TestUser = 'alice') {
@@ -595,6 +652,7 @@ test('December 8 uses the original ranked flow, tower state and shared receipt',
   setValues(initialTower(postId, date))
   mock.timers.setTime(Date.parse(`${date}T10:00:00Z`))
   const foundation = generateFoundation(date)
+  assert.equal((await requestCrane({join: 0})).status, 404)
   const piece = playerBlock(date, {id: alice, name: 'Alice'})
   const today: Today = await (await request(Endpoint.Today)).json()
   assert.equal(today.status, 'build')
@@ -638,6 +696,8 @@ test('December 8 uses the original ranked flow, tower state and shared receipt',
   )
   assert.equal(keys.has(`run:${postId}:${alice}`), false)
   assert.equal(keys.has(`tower:${postId}:runs`), false)
+  assert.equal(keys.has(`tower:${postId}:crane`), false)
+  assert.deepEqual(broadcasts, [])
   assert.equal((await drop(102)).status, 'already-played')
   const preview: Preview = await (await request(Endpoint.Preview)).json()
   assert.deepEqual(preview, {
@@ -661,6 +721,229 @@ test('December 8 uses the original ranked flow, tower state and shared receipt',
       `Daily shapes · ${shapes.map(id => SHAPES[id].name).join(' · ')}`,
     ].join('\n'),
   )
+})
+
+test('simultaneous crane requests grant one lease and keep a deduplicated FIFO queue per post', async () => {
+  openRun()
+  overlapDrops = true
+  const [a, b] = await Promise.all([
+    craneState({join: 0}),
+    craneState({user: 'bob', join: 0}),
+  ])
+  const [first, second] = a.crane.queue.length ? [b, a] : [a, b]
+  assert.ok(transactionConflicts > 0)
+  assert.ok(first.crane.holder)
+  assert.deepEqual(second.crane.holder, first.crane.holder)
+  assert.equal(second.crane.queue.length, 1)
+  assert.notEqual(second.crane.queue[0]?.id, first.crane.holder.player.id)
+  assert.equal(first.crane.holder.expiresAt, Date.now() + CRANE_TURN_MS)
+  const third = await craneState({user: 'charlie', join: 0})
+  const repeated = await craneState({user: 'charlie', join: 0})
+  assert.deepEqual(third.crane, repeated.crane)
+  assert.deepEqual(
+    third.crane.queue.map(player => player.id),
+    [second.crane.queue[0]?.id, charlie],
+  )
+  assert.equal(broadcasts.length, 3)
+  assert.ok(broadcasts.every(({channel}) => channel === postId))
+  const preview: Preview = await (await request(Endpoint.Preview)).json()
+  assert.equal(preview.buildingNow, 3)
+  assert.equal(preview.builders, 0)
+
+  setValues(initialTower(otherPost, runDate))
+  const separate = await craneState({user: 'dana', join: 0, post: 'other'})
+  assert.equal(separate.crane.holder?.player.id, dana)
+  assert.deepEqual(separate.crane.queue, [])
+  assert.equal(broadcasts.at(-1)?.channel, otherPost)
+})
+
+test('a solo builder gets the crane immediately and a free crane accepts an atomic drop', async t => {
+  openRun()
+  t.mock.method(console, 'error', () => {})
+  realtimeFails = true
+  const start = await craneState({join: 0})
+  assert.equal(start.crane.holder?.player.id, alice)
+  assert.deepEqual(start.crane.queue, [])
+  assert.equal(start.community, undefined)
+  const first = await runDrop(
+    0,
+    centerAim(await getBuild()),
+    'alice',
+    start.crane.holder?.lease,
+  )
+  assert.equal(first.result.outcome, 'placed')
+  assert.equal(first.crane?.holder, null)
+  const second = await runDrop(1, centerAim(await getBuild()))
+  assert.equal(second.result.outcome, 'placed')
+  assert.equal(second.crane?.holder, null)
+  const latest = await craneState({after: 1})
+  assert.deepEqual(latest.community, second.today.community)
+  assert.equal(latest.drop?.player.id, alice)
+  assert.equal((await craneState({after: 2})).community, undefined)
+  assert.equal((await requestCrane({join: 1})).status, 409)
+  assert.equal((await requestCrane({user: 'guest', join: 0})).status, 401)
+})
+
+test('a crane request racing an unreserved drop leaves one consistent handoff', async () => {
+  openRun()
+  overlapDrops = true
+  const [claim, drop] = await Promise.all([
+    craneState({join: 0, user: 'bob'}),
+    requestRunDrop(0, 0, 'alice'),
+  ])
+  assert.ok(transactionConflicts > 0)
+  assert.equal(claim.crane.holder?.player.id, bob)
+  const updated = await craneState({user: 'bob'})
+  assert.deepEqual(updated.crane.holder, claim.crane.holder)
+  if (drop.ok) {
+    const placed: RunDrop = await drop.json()
+    assert.deepEqual(updated.community, placed.today.community)
+  } else {
+    assert.equal(drop.status, 409)
+    assert.equal((await drop.json()).code, 'crane-turn')
+    assert.equal(updated.crane.towerVersion, 0)
+  }
+})
+
+test('the crane enforces alternating drops and replays a saved result without passing the turn', async () => {
+  openRun()
+  const start = await craneState({join: 0})
+  await craneState({join: 0, user: 'bob'})
+  const outOfTurn = await requestRunDrop(0, 0, 'bob')
+  assert.equal(outOfTurn.status, 409)
+  assert.equal((await outOfTurn.json()).code, 'crane-turn')
+  assert.equal((await getBuild()).community.builders, 0)
+  const first = await runDrop(
+    0,
+    centerAim(await getBuild()),
+    'alice',
+    start.crane.holder?.lease,
+  )
+  assert.equal(first.crane?.holder?.player.id, bob)
+  assert.deepEqual(
+    first.crane?.queue.map(player => player.id),
+    [alice],
+  )
+  assert.equal((await requestRunDrop(1, 0, 'alice')).status, 409)
+
+  const firstEvent = broadcasts.at(-1)?.event
+  assert.equal(firstEvent?.drop?.player.id, alice)
+  assert.equal(firstEvent?.change?.retained, first.before.tower.length)
+  assert.deepEqual(
+    firstEvent?.change?.placed,
+    first.today.community.tower.at(-1),
+  )
+  const sent = broadcasts.length
+  assert.deepEqual(
+    await runDrop(0, 102, 'alice', start.crane.holder?.lease),
+    first,
+  )
+  assert.equal(broadcasts.length, sent)
+  assert.equal((await craneState({user: 'bob'})).crane.holder?.player.id, bob)
+
+  const second = await runDrop(
+    0,
+    centerAim(await getBuild('bob')),
+    'bob',
+    first.crane?.holder?.lease,
+  )
+  assert.deepEqual(second.before, first.today.community)
+  assert.equal(second.crane?.holder?.player.id, alice)
+  assert.deepEqual(
+    second.crane?.queue.map(player => player.id),
+    [bob],
+  )
+  const third = await runDrop(
+    1,
+    centerAim(await getBuild()),
+    'alice',
+    second.crane?.holder?.lease,
+  )
+  assert.deepEqual(third.before, second.today.community)
+  assert.equal(third.today.run?.landed, 2)
+  assert.equal(third.crane?.holder?.player.id, bob)
+  const fourth = await runDrop(1, 102, 'bob', third.crane?.holder?.lease)
+  assert.equal(fourth.result.outcome, 'missed')
+  assert.equal(fourth.today.run?.landed, 1)
+  assert.equal(fourth.crane?.holder?.player.id, alice)
+  assert.deepEqual(fourth.crane?.queue, [])
+  assert.equal((await requestCrane({join: 2, user: 'bob'})).status, 409)
+})
+
+test('a live holder goes to the back on expiry and leaves after a second consecutive timeout', async () => {
+  openRun()
+  const seed = await runDrop(0, centerAim(await getBuild()))
+  assert.equal(seed.result.outcome, 'placed')
+  const started = Date.now()
+  const start = await craneState({join: 1})
+  await craneState({user: 'bob', join: 0})
+  mock.timers.setTime(started + 6000)
+  await craneState()
+  await craneState({user: 'bob'})
+  mock.timers.setTime(started + CRANE_TURN_MS)
+  const passed = await craneState({user: 'bob'})
+  assert.equal(passed.crane.holder?.player.id, bob)
+  assert.deepEqual(
+    passed.crane.queue.map(player => player.id),
+    [alice],
+  )
+  assert.equal(
+    (await requestRunDrop(1, 0, 'alice', start.crane.holder?.lease)).status,
+    409,
+  )
+
+  const bobDrop = await runDrop(
+    0,
+    centerAim(await getBuild('bob')),
+    'bob',
+    passed.crane.holder?.lease,
+  )
+  assert.equal(bobDrop.crane?.holder?.player.id, alice)
+  assert.notEqual(bobDrop.crane?.holder?.lease, start.crane.holder?.lease)
+  assert.equal(
+    (await requestRunDrop(1, 0, 'alice', start.crane.holder?.lease)).status,
+    409,
+  )
+  mock.timers.setTime(started + 16_000)
+  await craneState()
+  await craneState({user: 'bob'})
+  mock.timers.setTime(started + 2 * CRANE_TURN_MS)
+  const removed = await craneState()
+  assert.equal(removed.crane.holder?.player.id, bob)
+  assert.deepEqual(removed.crane.queue, [])
+  const resume = await getBuild()
+  assert.equal(resume.run?.landed, 1)
+  assert.equal(resume.run.dropIndex, 1)
+  const rejoined = await craneState({join: 1})
+  assert.deepEqual(
+    rejoined.crane.queue.map(player => player.id),
+    [alice],
+  )
+})
+
+test('abandoned waiters expire and an abandoned holder passes without rejoining', async () => {
+  openRun()
+  const started = Date.now()
+  await craneState({join: 0})
+  await craneState({join: 0, user: 'charlie'})
+  await craneState({join: 0, user: 'bob'})
+  mock.timers.setTime(started + 6000)
+  await craneState({user: 'bob'})
+  mock.timers.setTime(started + 8000)
+  const pruned = await craneState({user: 'bob'})
+  assert.equal(pruned.crane.holder?.player.id, alice)
+  assert.deepEqual(
+    pruned.crane.queue.map(player => player.id),
+    [bob],
+  )
+  mock.timers.setTime(started + CRANE_TURN_MS)
+  const passed = await craneState({user: 'bob'})
+  assert.equal(passed.crane.holder?.player.id, bob)
+  assert.deepEqual(passed.crane.queue, [])
+  const preview: Preview = await (
+    await request(Endpoint.Preview, {user: 'bob'})
+  ).json()
+  assert.equal(preview.buildingNow, undefined)
 })
 
 test('December 9 runs continue, resume with the same next piece, and end on a miss', async () => {

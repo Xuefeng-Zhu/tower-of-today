@@ -2,11 +2,19 @@
 
 Starting December 9, 2026 UTC, each signed-in builder gets one run per edition of the shared tower. A run scores one point per consecutive placement and ends on its first miss, slip, or collapse. A later collapse can remove those blocks from the tower while leaving the score earned by placing them. A run starts counting toward the daily streak on its first resolved drop, including a zero-score run. Builders who leave can resume with the same next piece before midnight UTC. At midnight an unfinished run closes without a finished score on the leaderboard.
 
-Each request carries an aim and a zero-based drop index. The server seeds the piece from the edition date, Reddit user ID, and index, then resolves the drop against the current shared tower and daily weather. An optimistic Redis transaction commits tower changes, the run, the response for that index, and any streak or leaderboard update. Other builders' drops can interleave. A replay returns the saved response, including the original animation state. New indices are rejected after the run ends. The splash and receipt show the top three finished runs and the signed-in builder's rank. Equal scores are ordered by the ending drop's commit order.
+Each run drop carries an aim, a zero-based drop index, and the client's crane lease. The server seeds the piece from the edition date, Reddit user ID, and index, then resolves the drop against the current shared tower and daily weather. An optimistic Redis transaction commits tower changes, the run, the response for that index, the crane handoff, and any streak or leaderboard update. A replay returns the saved response, including the original animation state. New indices are rejected after the run ends. The splash and receipt show the top three finished runs and the signed-in builder's rank. Equal scores are ordered by the ending drop's commit order.
 
-The crane resumes automatically after a successful placement and follows the crown. The current run count and the next piece stay visible while aiming. A failed block gets its fall animation before the receipt. Reduced motion removes the camera easing and the shake. The receipt includes the score, rank, streak, milestones earned during the run, and gold if the builder currently holds it. The share starts with “I stacked N blocks on today's tower 🏗️” and keeps drop positions and fallen builders private.
+After a successful placement, the crane follows the crown for your next turn. The current run count and the next piece stay visible while aiming. A failed block gets its fall animation before the receipt. Reduced motion removes the camera easing and the shake. The receipt includes the score, rank, streak, milestones earned during the run, and gold if the builder currently holds it. The share starts with “I stacked N blocks on today's tower 🏗️” and keeps drop positions and fallen builders private.
 
 December 8, 2026 UTC and earlier retain one ranked drop, their original piece assignment and bracket, and their original API and Redis shapes. Warm-up remains a standalone client-side drop on a fresh foundation using the day's shapes and weather.
+
+## Taking turns
+
+Starting December 9, 2026 UTC, each post has a FIFO crane queue. A builder can request the crane for their next drop, including the first drop of a run. Redis WATCH protects acquisition and the 10-second lease. The drop transaction watches the same key, checks the holder and lease, and gives the crane to the next waiting builder. A successful builder rejoins behind the other waiters. A drop request without a lease can claim an empty crane in the same transaction.
+
+An active builder who lets the lease expire goes to the back of the queue once. A second consecutive timeout removes them from the queue and leaves their run resumable. Clients refresh presence while aiming and waiting. The server prunes abandoned queue entries after eight seconds and advances an abandoned holder when the turn ends. Expiry is checked on the next crane sync or drop.
+
+Realtime messages carry the current holder and queue. A committed drop includes the dropping builder, outcome, and tower changes. The client applies the changes in tower order, animates other builders’ drops, and recalculates the bracket. HTTP snapshots recover missed updates and provide a roughly two-second polling fallback while waiting. Snapshots omit the tower when its version has stayed the same.
 
 ## Simulation
 
@@ -33,4 +41,4 @@ Milestone columns count towers that crossed each threshold at any point in the d
 
 ## Verification
 
-`npm test` passes all 47 tests, including the December 8 response and Redis regression, interleaving and retries, each run-ending outcome, leaderboard ties, and share text. Local Chromium fixtures covered the 320 × 180 splash, continuing and resuming a run, the ending drop with reduced motion, the receipt, and the build log.
+`npm test` covers the December 8 response and Redis regression, concurrent crane requests, FIFO order, lease expiry, abandoned builders, solo drops, alternating drops, idempotent retries, each run-ending outcome, leaderboard ties, and share text.

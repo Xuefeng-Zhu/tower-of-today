@@ -79,6 +79,11 @@ body.splash {
   white-space: nowrap;
 }
 
+#splash-activity {
+  color: #235844;
+  font-weight: 850;
+}
+
 .splash .milestone-panel {
   margin: 6px 0 0;
   font-size: 11px;

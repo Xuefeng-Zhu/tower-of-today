@@ -2,7 +2,7 @@
 
 One Reddit post holds one community tower for one UTC day. Starting December 9, 2026 UTC, each signed-in builder gets one ranked run. Start the crane and release when the pointer reaches the green bracket. Keep stacking until a block misses, slips, or topples part of the tower. Your score is the number of blocks you landed before that fall, including any of your blocks that fell later. A first-drop miss scores zero and counts toward your streak. The December 8, 2026 edition and earlier editions use one ranked drop.
 
-Other builders can add to the tower between your drops. After each landing, the crane follows the top and shows your current score and next piece. You can leave and resume your run before midnight UTC. The post and receipt show the three highest finished runs and your own rank. Higher scores come first, with ties going to the builder who finished first. An unfinished run counts toward your streak when you make the first drop.
+After each landing, the crane follows the top and shows your current score and next piece. You can leave and resume your run before midnight UTC. The post and receipt show the three highest finished runs and your own rank. Higher scores come first, with ties going to the builder who finished first. An unfinished run counts toward your streak when you make the first drop.
 
 Starting December 8, 2026 UTC, each tower deals pieces from a daily set of two or three shapes. Monday starts with steady pieces, and the sets get trickier toward Sunday. Select **Warm-up** to try pieces from that day's set on a fresh foundation without using your ranked attempt.
 
@@ -14,12 +14,18 @@ Run-mode towers climb through Treetops (15 m), Rooftops (40 m), Clouds (80 m), a
 
 Select **Post to comments** on your receipt to share your score and streak without revealing the drop position or whose blocks fell. If Reddit declines permission or fails to post, the game copies the receipt or selects the text for manual copying. The speaker button remembers your preference in the browser, and the game respects reduced motion.
 
+## Taking turns
+
+In run-mode editions, select **Start crane** or **Resume crane** to take a turn. When the crane is free, you can aim right away. Otherwise the game lists the builders ahead of you. Each builder gets 10 seconds to drop. A successful drop puts you behind anyone already waiting. The first missed turn sends you to the back of the queue. After two consecutive timeouts, start the crane again to resume your run. Inactive builders expire from the queue.
+
+While you wait, you can see the current builder swing and drop, and the aim bracket follows the shared tower. The post shows how many builders are currently taking turns. The game uses a per-post Devvit realtime channel and checks for updates about every two seconds if the connection is unavailable.
+
 ## Architecture
 
 - `public/splash.html` is the inline post view. It fetches the height, builder count, and a small crown preview, then opens `public/game.html` in Devvit’s expanded mode on click.
-- `src/client` contains the Canvas 2D renderer, crane timing, sound, tour, and receipt. It sends `{x, dropIndex}` for a run drop and animates the returned outcome against the server’s pre-drop tower. Older editions send `{x}`.
+- `src/client` contains the Canvas 2D renderer, crane timing, sound, tour, and receipt. It sends `{x, dropIndex, lease}` for a run drop and animates the returned outcome against the server’s pre-drop tower. Older editions send `{x}`.
 - `src/shared/tower.ts` computes piece geometry, contact, stability, and collapses in decimeters. The UTC date, Reddit user ID, and run drop index seed each piece. The date also sets the blue and slate tones of the two anchored foundation blocks.
-- `src/server` uses the post and user supplied by Reddit and resolves each drop against the current tower. If another drop commits first, it rereads the tower and recalculates. The tower, four-entry build log, run progress, saved drop response, and any streak or leaderboard update commit together. Repeating an index returns the saved response. Past posts remain available to tour.
+- `src/server` uses the post and user supplied by Reddit and resolves each drop against the current tower. If another drop commits first, it rereads the tower and checks the turn again. The tower, four-entry build log, run progress, saved drop response, crane handoff, and any streak or leaderboard update commit together. Repeating an index returns the saved response. Past posts remain available to tour.
 - The midnight job, install trigger, and **Open today’s Daily Tower** moderator action all use the same publication routine. Editions start at 1 and advance with UTC calendar days. A Redis lease coordinates creation, and a retry checks for a recent post with the expected title and post data if the prior publish stalled. [Devvit scheduler](https://developers.reddit.com/docs/capabilities/server/scheduler) · [Custom posts](https://developers.reddit.com/docs/capabilities/creating_custom_post)
 
 ## Redis keys
@@ -34,6 +40,7 @@ Keys are scoped to the subreddit installation.
 | `run:{postId}:{userId}` | The active or ended run, score, next index, streak, and earned milestones |
 | `run:{postId}:{userId}:drop:{index}` | The saved response for one run drop |
 | `tower:{postId}:runs` | Finished runs, ordered by score and finish order |
+| `tower:{postId}:crane` | Current lease, FIFO queue, presence deadlines, timeout counts, and the last live drop |
 | `streak:{userId}` | The builder’s last played UTC date and consecutive-day count |
 | `shared:{postId}:{userId}` | A short-lived comment claim or a completed share |
 | `tower:post:{date}` | Publication in progress, or the resulting post ID and URL |

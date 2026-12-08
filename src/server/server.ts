@@ -11,7 +11,14 @@ import {
   utcDate,
 } from '../shared/api.ts'
 import {type Builder, TRAVEL} from '../shared/tower.ts'
-import {getPreview, getReceipt, getToday, shareKey, submitDrop} from './db.ts'
+import {
+  getPreview,
+  getReceipt,
+  getToday,
+  shareKey,
+  submitDrop,
+  updateCrane,
+} from './db.ts'
 import {createDailyPost, getDailyPost} from './posts.ts'
 
 export async function onReq(
@@ -45,6 +52,25 @@ async function route(req: IncomingMessage, rsp: ServerResponse): Promise<void> {
       if (!today) return fail(rsp, 404, 'Tower not found.')
       return writeJson(rsp, today)
     }
+    case `POST ${Endpoint.Crane}`: {
+      const postId = context.postId
+      if (!postId) return fail(rsp, 404, 'Tower not found.')
+      const player = await currentBuilder()
+      if (!player) return fail(rsp, 401, 'Log in to build.')
+      const query = new URLSearchParams(req.url?.split('?', 2)[1])
+      const join = query.has('join') ? Number(query.get('join')) : undefined
+      const after = query.has('after') ? Number(query.get('after')) : undefined
+      if (
+        (join !== undefined && !isDropIndex(join)) ||
+        (after !== undefined && !isDropIndex(after))
+      )
+        return fail(rsp, 400, 'Invalid crane request.')
+      const response = await updateCrane(postId, player, join, after)
+      if (!response) return fail(rsp, 404, 'Tower not found.')
+      if ('error' in response)
+        return fail(rsp, response.statusCode, response.error)
+      return writeJson(rsp, response)
+    }
     case `POST ${Endpoint.Drop}`: {
       const postId = context.postId
       if (!postId) return fail(rsp, 404, 'Tower not found.')
@@ -54,8 +80,10 @@ async function route(req: IncomingMessage, rsp: ServerResponse): Promise<void> {
       if (!drop) return fail(rsp, 400, 'Invalid drop position.')
       const response = await submitDrop(postId, player, drop)
       if (!response) return fail(rsp, 404, 'Tower not found.')
-      if ('error' in response)
-        return fail(rsp, response.statusCode, response.error)
+      if ('error' in response) {
+        const {statusCode, ...error} = response
+        return writeJson<ErrorRsp>(rsp, error, statusCode)
+      }
       return writeJson(rsp, response)
     }
     case `POST ${Endpoint.Share}`: {
@@ -165,17 +193,24 @@ async function readAim(req: IncomingMessage): Promise<DropInput | null> {
     if (typeof x !== 'number' || !Number.isInteger(x) || Math.abs(x) > TRAVEL)
       return null
     if (keys.length === 1) return {x: x || 0}
-    if (keys.length !== 2 || !('dropIndex' in input)) return null
+    if (!('dropIndex' in input) || !isDropIndex(input.dropIndex)) return null
     const {dropIndex} = input
-    return typeof dropIndex === 'number' &&
-      Number.isSafeInteger(dropIndex) &&
-      dropIndex >= 0 &&
-      dropIndex < Number.MAX_SAFE_INTEGER
-      ? {x: x || 0, dropIndex}
-      : null
+    if (keys.length === 2) return {x: x || 0, dropIndex}
+    if (keys.length !== 3 || !('lease' in input) || !isDropIndex(input.lease))
+      return null
+    return {x: x || 0, dropIndex, lease: input.lease}
   } catch {
     return null
   }
+}
+
+function isDropIndex(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isSafeInteger(value) &&
+    value >= 0 &&
+    value < Number.MAX_SAFE_INTEGER
+  )
 }
 
 function fail(rsp: ServerResponse, status: number, error: string) {

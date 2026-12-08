@@ -1,7 +1,11 @@
-import {canRunAsUser, navigateTo, showLoginPrompt} from '@devvit/web/client'
+import * as platform from '@devvit/web/client'
 import {
   type Activity,
   type Building,
+  CRANE_TURN_MS,
+  type CraneEvent,
+  type CraneUpdate,
+  type CraneView,
   dailyShapesLine,
   dayStart,
   type Played,
@@ -15,11 +19,18 @@ import {milestoneName} from '../shared/milestones.ts'
 import {
   craneX,
   type DropPrecision,
+  landingWindow,
   type Piece,
   SHAPES,
   windOffset,
 } from '../shared/tower.ts'
-import {getNextTower, getToday, postReceipt, submitResult} from './fetch.ts'
+import {
+  getNextTower,
+  getToday,
+  postReceipt,
+  submitResult,
+  syncCrane,
+} from './fetch.ts'
 import {showLeaderboard} from './leaderboard.ts'
 import {showMilestoneProgress} from './milestones.ts'
 import {practiceBase, practiceDrop, practiceSwing} from './practice.ts'
@@ -44,6 +55,9 @@ const stage = $('stage')
 const action = $<HTMLButtonElement>('action')
 const warmUpButton = $<HTMLButtonElement>('warm-up')
 const aim = $('aim')
+const turnStatus = $('turn-status')
+const turnHolder = $('turn-holder')
+const turnQueue = $('turn-queue')
 const weatherHud = $('weather')
 const milestones = $('milestones')
 const tourScroll = $('tour-scroll')
@@ -70,6 +84,14 @@ const IMPACT_LABEL = {
   slipped: 'Slipped off the edge',
   missed: 'Clear of the tower',
 }
+const {
+  canRunAsUser,
+  connectRealtime,
+  context,
+  disconnectRealtime,
+  navigateTo,
+  showLoginPrompt,
+} = platform
 
 type Practice = {
   swing: ReturnType<typeof practiceSwing>
@@ -99,6 +121,17 @@ let shareBusy = false
 let copyOnly = false
 let posted = false
 let navigating = false
+let crane: CraneView | undefined
+let pendingTower: CraneUpdate | undefined
+let remoteDrop: DropAnimation | null = null
+let clockOffset = 0
+let playingLease: number | undefined
+let waitedForTurn = false
+let joining = false
+let syncing = false
+let realtimeConnected = false
+let subscribed = false
+let craneTimer = 0
 
 function meters(decimeters: number) {
   return `${(decimeters / 10).toFixed(1)} m`
@@ -124,6 +157,281 @@ function currentSwing() {
   return practice?.swing ?? (today?.status === 'build' ? today : undefined)
 }
 
+function serverNow() {
+  return Date.now() + clockOffset
+}
+
+function usingRankedCrane(): boolean {
+  return (
+    !practice &&
+    today?.status === 'build' &&
+    !!today.run &&
+    (phase === 'play' || phase === 'wait' || phase === 'drop')
+  )
+}
+
+function updateTurnBanner() {
+  const holder = crane?.holder
+  const visible =
+    !practice &&
+    today?.status === 'build' &&
+    !!holder &&
+    (phase === 'start' || phase === 'wait' || phase === 'play')
+  turnStatus.hidden = !visible
+  if (!visible || !holder) return
+  const own = holder.player.id === today?.player?.id
+  const seconds = Math.max(
+    0,
+    Math.ceil((holder.expiresAt - serverNow()) / 1000),
+  )
+  const headline = !seconds
+    ? 'Passing the crane…'
+    : own
+      ? `Your turn! — ${seconds}s`
+      : `u/${holder.player.name}’s turn — ${seconds}s`
+  const index =
+    crane?.queue.findIndex(player => player.id === today?.player?.id) ?? -1
+  const ahead =
+    index < 0 ? [] : [holder.player, ...(crane?.queue.slice(0, index) ?? [])]
+  const queue = ahead.length
+    ? `Your turn after ${ahead.map(player => `u/${player.name}`).join(', ')}`
+    : ''
+  if (turnHolder.textContent !== headline) turnHolder.textContent = headline
+  if (turnQueue.textContent !== queue) {
+    turnQueue.textContent = queue
+    if (queue) $('announcement').textContent = queue
+  }
+  turnStatus.toggleAttribute('data-your-turn', own && seconds > 0)
+}
+
+function scheduleCraneSync() {
+  if (!usingRankedCrane() || document.hidden) {
+    clearTimeout(craneTimer)
+    craneTimer = 0
+    return
+  }
+  if (craneTimer) return
+  const untilExpiry = (crane?.holder?.expiresAt ?? 0) - serverNow()
+  craneTimer = window.setTimeout(
+    () => {
+      craneTimer = 0
+      void refreshCrane()
+    },
+    Math.min(
+      realtimeConnected ? 4000 : 2000,
+      untilExpiry > 0 ? Math.max(100, untilExpiry) : Infinity,
+    ),
+  )
+}
+
+function reconcileTurn() {
+  if (
+    !usingRankedCrane() ||
+    joining ||
+    phase === 'drop' ||
+    today?.status !== 'build' ||
+    !crane ||
+    document.hidden
+  )
+    return
+  const holder = crane.holder
+  const own =
+    holder?.player.id === today.player.id &&
+    holder.dropIndex === today.run?.dropIndex
+  const queued = crane.queue.some(player => player.id === today?.player?.id)
+  const canDrop =
+    own &&
+    holder.expiresAt > serverNow() &&
+    !remoteDrop &&
+    (today.towerVersion ?? 0) >= crane.towerVersion
+  if (phase === 'play' && (!canDrop || holder.lease !== playingLease)) {
+    waitedForTurn = true
+    setPhase('wait')
+  }
+  if (phase !== 'wait') return
+  if (canDrop) {
+    playingLease = holder.lease
+    setPhase('play')
+    if (waitedForTurn) {
+      $('announcement').textContent = 'Your turn!'
+      if (!reducedMotion.matches && !sound.muted) {
+        sound.play('turn')
+        if (navigator.userActivation?.hasBeenActive ?? true)
+          navigator.vibrate?.(20)
+      }
+    }
+    waitedForTurn = false
+    action.focus({preventScroll: true})
+  } else if (queued || own) {
+    waitedForTurn = true
+  } else {
+    setPhase('start')
+    feedback('Your turn passed. Start the crane to rejoin.')
+  }
+}
+
+function applyLiveTower() {
+  if (!pendingTower || !today || phase === 'drop') return
+  const {crane: version, community, drop: liveDrop} = pendingTower
+  pendingTower = undefined
+  const previousVersion = today.towerVersion ?? 0
+  if (!community || version.towerVersion <= previousVersion) return
+  if (today.status !== 'build') return
+  const before = today.community
+  today = {
+    ...today,
+    community,
+    towerVersion: version.towerVersion,
+    target: landingWindow(community.tower, today.block, today.weather, true),
+  }
+  if (
+    !practice &&
+    !document.hidden &&
+    !reducedMotion.matches &&
+    (phase === 'wait' || phase === 'start' || phase === 'play') &&
+    version.towerVersion === previousVersion + 1 &&
+    liveDrop &&
+    liveDrop.player.id !== today.player.id
+  ) {
+    const gold = community.gold
+    remoteDrop = {
+      remote: true,
+      runMode: true,
+      lastFrame: performance.now(),
+      age: -0.16,
+      landed: false,
+      before,
+      block: liveDrop.block,
+      goldIdAfter: gold?.blockId ?? gold?.id,
+      result: liveDrop.result,
+    }
+  } else remoteDrop = null
+  if (!practice) updateHud()
+}
+
+function receiveCrane(update: CraneUpdate, http = false) {
+  if (today?.status !== 'build') return
+  if (http) clockOffset = update.crane.serverTime - Date.now()
+  if (!crane || update.crane.revision >= crane.revision) crane = update.crane
+  if (
+    update.community &&
+    (!pendingTower ||
+      update.crane.towerVersion > pendingTower.crane.towerVersion)
+  )
+    pendingTower = update
+  applyLiveTower()
+  reconcileTurn()
+  updateTurnBanner()
+  scheduleCraneSync()
+  scheduleFrame()
+}
+
+function receiveRealtime({crane: turns, drop, change}: CraneEvent) {
+  const previous = pendingTower?.community ?? today?.community
+  const version = pendingTower?.crane.towerVersion ?? today?.towerVersion ?? 0
+  if (change && previous && turns.towerVersion === version + 1) {
+    const {retained, placed, ...stats} = change
+    const tower = previous.tower.slice(0, retained)
+    if (placed) tower.push(placed)
+    receiveCrane({crane: turns, drop, community: {...stats, tower}})
+  } else {
+    receiveCrane({crane: turns})
+    if (turns.towerVersion > version) void refreshCrane()
+  }
+}
+
+async function refreshCrane() {
+  if (
+    syncing ||
+    joining ||
+    document.hidden ||
+    today?.status !== 'build' ||
+    !today.run
+  ) {
+    scheduleCraneSync()
+    return
+  }
+  syncing = true
+  try {
+    receiveCrane(await syncCrane(today.towerVersion ?? 0), true)
+  } catch {
+    // Check for closure at midnight. Other failures retry on the next heartbeat.
+    if (serverNow() >= today.closesAt) {
+      const latest = await getToday().catch(() => null)
+      if (latest?.status === 'closed' && phase !== 'drop' && !practice)
+        showToday(latest)
+    }
+  } finally {
+    syncing = false
+    scheduleCraneSync()
+  }
+}
+
+function watchCrane() {
+  if (
+    subscribed ||
+    today?.status !== 'build' ||
+    !today.run ||
+    !context.postId ||
+    !connectRealtime
+  )
+    return
+  try {
+    connectRealtime<CraneEvent>({
+      channel: context.postId,
+      onConnect: () => {
+        realtimeConnected = true
+        void refreshCrane()
+      },
+      onDisconnect: () => {
+        realtimeConnected = false
+        if (subscribed && usingRankedCrane()) void refreshCrane()
+      },
+      onMessage: receiveRealtime,
+    })
+    subscribed = true
+  } catch {
+    realtimeConnected = false
+  }
+}
+
+function stopWatchingCrane() {
+  const disconnect = subscribed && context.postId
+  subscribed = false
+  realtimeConnected = false
+  if (disconnect) disconnectRealtime?.(disconnect)
+}
+
+async function enterCrane() {
+  if (today?.status !== 'build' || !today.run || joining) return
+  const join = today.run.dropIndex
+  const continuing = phase === 'drop'
+  joining = true
+  setPhase('wait')
+  applyLiveTower()
+  try {
+    const alreadyQueued =
+      continuing &&
+      (crane?.holder?.player.id === today.player.id ||
+        crane?.queue.some(player => player.id === today?.player?.id))
+    if (!alreadyQueued)
+      receiveCrane(await syncCrane(today.towerVersion ?? 0, join), true)
+  } catch {
+    const latest = await getToday().catch(() => null)
+    if (phase === 'wait') {
+      if (latest) showToday(latest)
+      else setPhase('start')
+      if (!latest || latest.status === 'build')
+        feedback('Couldn’t reach the crane. Try again.')
+    }
+  } finally {
+    joining = false
+    if (phase === 'wait') setAction('Waiting for crane', '↓', true)
+    reconcileTurn()
+    scheduleCraneSync()
+  }
+}
+
 function homePhase() {
   return today?.status === 'played'
     ? 'result'
@@ -134,6 +442,7 @@ function homePhase() {
 
 function startPractice(next: 'start' | 'play') {
   if (!today) return
+  remoteDrop = null
   practice = {swing: practiceSwing(today.date), stack: practiceBase}
   game.dataset.mode = 'practice'
   warmUpButton.textContent = 'Back to tower'
@@ -155,11 +464,14 @@ function updateAim(inZone: boolean) {
       : phase === 'start' && !practice
         ? 'Drop inside the bracket. It tightens as the tower grows.'
         : 'Drop when the arrow is in the bracket'
-  $('aim-label').textContent = inZone
-    ? 'In the zone · Drop now'
-    : !currentSwing()?.target
-      ? 'Aim where the block can find support'
-      : hint
+  $('aim-label').textContent =
+    phase === 'wait'
+      ? 'Line up your next drop'
+      : inZone
+        ? 'In the zone · Drop now'
+        : !currentSwing()?.target
+          ? 'Aim where the block can find support'
+          : hint
 }
 
 function updateCountdown() {
@@ -219,7 +531,8 @@ function setPhase(next: Phase) {
   const touring = next === 'tour'
   const canTour =
     !practicing && (result || next === 'observe' || next === 'start')
-  const usingCrane = next === 'start' || next === 'play' || next === 'drop'
+  const usingCrane =
+    next === 'start' || next === 'play' || next === 'wait' || next === 'drop'
   const unavailable = next === 'loading' || next === 'error'
   $('hud').hidden = unavailable
   $('site-status').hidden = !unavailable
@@ -299,6 +612,9 @@ function setPhase(next: Phase) {
     visibleX = craneX(0)
     updateAim(false)
     setAction(practicing ? 'Drop practice block' : 'Drop block', '↓')
+  } else if (next === 'wait') {
+    updateAim(false)
+    setAction(joining ? 'Starting crane…' : 'Waiting for crane', '↓', true)
   } else if (next === 'drop') {
     aim.dataset.ready = 'false'
     $('aim-label').textContent = 'Releasing block…'
@@ -322,6 +638,8 @@ function setPhase(next: Phase) {
     updateTourPosition()
   }
   updateCountdown()
+  updateTurnBanner()
+  scheduleCraneSync()
   scheduleFrame()
 }
 
@@ -484,6 +802,7 @@ function holdsGold(played: Played) {
 
 function showResult(moveFocus = true) {
   if (today?.status !== 'played') return
+  stopWatchingCrane()
   const {result, community, run} = today
   posted = today.shared
   if (!moveFocus) focus = 0
@@ -641,8 +960,7 @@ function render(now: number) {
           updateHud()
           $('announcement').textContent =
             `Run: ${today.run?.landed}. Next block ready.`
-          setPhase('play')
-          action.focus({preventScroll: true})
+          void enterCrane()
         } else {
           showResult()
           void refreshRunReceipt()
@@ -658,6 +976,19 @@ function render(now: number) {
     }
   }
 
+  if (remoteDrop) {
+    remoteDrop.age += Math.min(0.12, (now - remoteDrop.lastFrame) / 1000)
+    remoteDrop.lastFrame = now
+    const outcome = remoteDrop.result.outcome
+    if (
+      reduced ||
+      remoteDrop.age >=
+        (outcome === 'placed' ? RUN_PLACED_DURATION : DROP_DURATION[outcome])
+    ) {
+      remoteDrop = null
+      reconcileTurn()
+    }
+  }
   const idle = phase === 'start' ? Math.min(now - idleSince, IDLE_DURATION) : 0
   const clock = phase === 'start' ? idle : now - startedAt
   const weather = today?.weather
@@ -672,20 +1003,35 @@ function render(now: number) {
   const targetFocus =
     phase === 'start'
       ? 0.72
-      : phase === 'play' || phase === 'drop' || practice
+      : phase === 'play' || phase === 'wait' || phase === 'drop' || practice
         ? 1
         : 0
   focus += (targetFocus - focus) * Math.min(1, dt / 80)
   if (reduced || Math.abs(targetFocus - focus) < 0.004) focus = targetFocus
+  const swing = currentSwing()
+  const activeHolder = !practice && phase !== 'play' && crane?.holder
+  const watching =
+    activeHolder &&
+    activeHolder.player.id !== today?.player?.id &&
+    (phase === 'wait' || phase === 'start') &&
+    activeHolder.expiresAt > serverNow()
+  const otherX = watching
+    ? craneX(reduced ? 0 : serverNow() - activeHolder.expiresAt + CRANE_TURN_MS)
+    : visibleX
+  const animation = drop ?? remoteDrop
   draw({
     stack: practice?.stack ?? today?.community,
     playerId: practice?.swing.block.id ?? today?.player?.id,
-    swing: currentSwing(),
+    swing: watching
+      ? {block: activeHolder.block, target: swing?.target ?? null}
+      : swing,
     practicing: practice !== null,
     phase,
     focus,
-    x: visibleX,
-    drop,
+    x: remoteDrop
+      ? remoteDrop.result.x + Math.sin(remoteDrop.age * 9) * 12
+      : otherX,
+    drop: animation,
     reduced,
     wind,
     weather,
@@ -694,7 +1040,8 @@ function render(now: number) {
   })
   if (
     phase === 'play' ||
-    drop ||
+    animation ||
+    (watching && !reduced) ||
     focus !== targetFocus ||
     (!reduced && idle > 0 && idle < IDLE_DURATION)
   ) {
@@ -706,12 +1053,7 @@ async function openSite() {
   setPhase('loading')
   setAction('Opening the site…', '', true)
   try {
-    today = await getToday()
-    if (today.status === 'played') showResult(false)
-    else {
-      updateHud()
-      setPhase(today.status === 'build' ? 'start' : 'observe')
-    }
+    showToday(await getToday())
   } catch {
     setPhase('error')
     feedback('Check your connection and try again.')
@@ -719,8 +1061,32 @@ async function openSite() {
   }
 }
 
+function showToday(latest: Today) {
+  today = latest
+  if (today.status === 'played') {
+    showResult(false)
+    return
+  }
+  updateHud()
+  setPhase(today.status === 'build' ? 'start' : 'observe')
+  if (today.status === 'build') watchCrane()
+  else stopWatchingCrane()
+}
+
 async function releaseBlock() {
   if (phase !== 'play') return
+  const run = !practice && today?.status === 'build' ? today.run : undefined
+  const lease = playingLease
+  if (
+    run &&
+    (!crane?.holder ||
+      crane.holder.lease !== lease ||
+      crane.holder.expiresAt <= serverNow())
+  ) {
+    reconcileTurn()
+    void refreshCrane()
+    return
+  }
   sound.wake('release')
   const x = visibleX
   setPhase('drop')
@@ -740,13 +1106,20 @@ async function releaseBlock() {
   }
 
   try {
-    const run = today?.status === 'build' ? today.run : undefined
-    const input = run ? {x, dropIndex: run.dropIndex} : {x}
+    const input = run ? {x, dropIndex: run.dropIndex, lease} : {x}
     const response = await submitResult(input).catch(error => {
       if (!run) throw error
       return submitResult(input)
     })
+    if (response.status === 'crane-turn') {
+      setPhase('wait')
+      applyLiveTower()
+      await refreshCrane()
+      return
+    }
     if (response.status === 'submitted' || response.status === 'run-drop') {
+      if (response.status === 'run-drop' && response.crane)
+        receiveCrane({crane: response.crane})
       const result =
         response.status === 'run-drop' ? response.result : response.today.result
       const gold = response.today.community.gold
@@ -773,6 +1146,7 @@ async function releaseBlock() {
       showResult()
       return
     }
+    stopWatchingCrane()
     updateHud()
     setPhase('observe')
     feedback('This tower is closed for ranked drops.')
@@ -907,7 +1281,8 @@ warmUpButton.addEventListener('click', () => {
 action.addEventListener('click', event => {
   if (phase === 'start') {
     sound.wake('start')
-    setPhase('play')
+    if (!practice && today?.status === 'build' && today.run) void enterCrane()
+    else setPhase('play')
   } else if (phase === 'play') void releaseBlock()
   else if (phase === 'result') {
     if (practice) {
@@ -935,6 +1310,7 @@ stage.addEventListener('pointerdown', event => {
 })
 
 $('tour-open').addEventListener('click', () => {
+  remoteDrop = null
   prepareTour()
   setPhase('tour')
   tourScroll.focus({preventScroll: true})
@@ -1000,9 +1376,23 @@ new ResizeObserver(() => {
 }).observe(stage)
 reducedMotion.addEventListener('change', scheduleFrame)
 document.addEventListener('visibilitychange', () => {
+  scheduleCraneSync()
   if (!document.hidden) {
     updateCountdown()
     void refreshRunReceipt()
+    void refreshCrane()
+  }
+})
+window.setInterval(updateTurnBanner, 1000)
+window.addEventListener('pagehide', () => {
+  clearTimeout(craneTimer)
+  craneTimer = 0
+  stopWatchingCrane()
+})
+window.addEventListener('pageshow', event => {
+  if (event.persisted) {
+    watchCrane()
+    void refreshCrane()
   }
 })
 void openSite()

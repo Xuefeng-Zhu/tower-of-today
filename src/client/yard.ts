@@ -19,6 +19,7 @@ export type Phase =
   | 'error'
   | 'start'
   | 'play'
+  | 'wait'
   | 'drop'
   | 'result'
   | 'tour'
@@ -31,6 +32,7 @@ export type DropAnimation = {
   block: Piece
   goldIdAfter?: string
   runMode?: boolean
+  remote?: boolean
   result: Pick<
     Result,
     | 'x'
@@ -673,10 +675,12 @@ export function createYard(canvas: HTMLCanvasElement) {
     ctx.setTransform(bufferWidth / width, 0, 0, bufferHeight / height, 0, 0)
 
     const touring = phase === 'tour'
-    const aiming = phase === 'start' || phase === 'play'
+    const aiming = phase === 'start' || phase === 'play' || phase === 'wait'
     const atCrane = aiming || phase === 'drop'
     const {tower, height: measuredHeight, gold} = drop?.before ?? stack
     const block = drop?.block ?? swing?.block
+    const ownPiece =
+      !drop?.remote && (block?.builderId ?? block?.id) === playerId
     const result = drop?.result
     const frosty = weather?.kind === 'ice'
     const center = width * 0.47
@@ -844,7 +848,7 @@ export function createYard(canvas: HTMLCanvasElement) {
       const hook = pixelX(x)
       const trolley = hook - (reduced ? 0 : wind * 12)
       crane(ctx, width, rail, trolley)
-      if (block && !drop) {
+      if (block && (!drop || drop.age < 0)) {
         const top = cargoY - block.height * cargoScale
         const halfSling = Math.min(12, (block.width * sx) / 2)
         const hint =
@@ -881,13 +885,13 @@ export function createYard(canvas: HTMLCanvasElement) {
         )
         artwork(ctx, block, hook, cargoY, sx, cargoScale, {
           tilt: reduced ? 0 : wind * 0.07,
-          highlighted: true,
+          highlighted: ownPiece,
           frosty,
         })
       }
     }
 
-    if (drop && block && result) {
+    if (drop && drop.age >= 0 && block && result) {
       const fall = reduced
         ? clamp(drop.age / IMPACT, 0, 1)
         : fallProgress(drop.age)
@@ -907,14 +911,14 @@ export function createYard(canvas: HTMLCanvasElement) {
           cargoScale + (sy - cargoScale) * fall,
           {
             tilt: wobble,
-            highlighted: true,
+            highlighted: ownPiece,
             frosty,
             crowned: block.id === goldId,
           },
         )
       } else if (reduced && drop.runMode) {
         artwork(ctx, block, start + direction * 22, baseY + 24, sx, sy, {
-          highlighted: true,
+          highlighted: ownPiece,
           frosty,
         })
       } else if (!reduced) {
@@ -929,7 +933,7 @@ export function createYard(canvas: HTMLCanvasElement) {
           sy,
           {
             tilt: direction * (t * 3.8 + (toppling ? aftermath * 0.6 : 0)),
-            highlighted: true,
+            highlighted: ownPiece,
             frosty,
           },
         )

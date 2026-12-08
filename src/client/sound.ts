@@ -1,6 +1,6 @@
 import type {Outcome} from '../shared/tower.ts'
 
-type Cue = Outcome | 'start' | 'release' | 'zone' | 'perfect'
+type Cue = Outcome | 'start' | 'release' | 'zone' | 'perfect' | 'turn'
 
 const MUTE_KEY = 'daily-tower:muted'
 
@@ -122,6 +122,10 @@ export function createSound() {
         break
       case 'zone':
         tone(at, 592, 592, 0.075, 0.095, 'sine')
+        break
+      case 'turn':
+        tone(at, 440, 440, 0.11, 0.12, 'sine')
+        tone(at + 0.08, 587, 587, 0.16, 0.1, 'sine')
         break
       case 'perfect':
       case 'placed':

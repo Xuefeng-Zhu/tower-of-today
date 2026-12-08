@@ -1,7 +1,9 @@
 import {
+  type CraneUpdate,
   type DropInput,
   type DropResponse,
   Endpoint,
+  type ErrorRsp,
   type NextTower,
   type Preview,
   type ShareResponse,
@@ -20,9 +22,21 @@ export const getToday = () => request<Today>(Endpoint.Today)
 export const getNextTower = () => request<NextTower>(Endpoint.Next)
 export const postReceipt = () =>
   request<ShareResponse>(Endpoint.Share, {method: 'POST'})
+export const syncCrane = (after: number, dropIndex?: number) => {
+  const query = new URLSearchParams({after: String(after)})
+  if (dropIndex !== undefined) query.set('join', String(dropIndex))
+  return request<CraneUpdate>(`${Endpoint.Crane}?${query}`, {method: 'POST'})
+}
 export const submitResult = (drop: DropInput) =>
-  request<DropResponse>(Endpoint.Drop, {
+  fetch(Endpoint.Drop, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(drop),
+  }).then(async (response): Promise<DropResponse | {status: 'crane-turn'}> => {
+    if (response.ok) return response.json()
+    if (response.status === 409) {
+      const error: ErrorRsp & {code?: string} = await response.json()
+      if (error.code === 'crane-turn') return {status: 'crane-turn'}
+    }
+    throw new Error(`Daily Tower request returned ${response.status}`)
   })
