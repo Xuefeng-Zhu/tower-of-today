@@ -74,7 +74,68 @@ body.splash {
 .splash-gold {
   max-width: none;
   color: #75410c;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.splash .milestone-panel {
+  margin: 6px 0 0;
+  font-size: 11px;
+}
+
+.splash[data-weather] .splash-card {
+  grid-template-columns: minmax(0, 1fr) minmax(68px, 25%);
+}
+
+.splash[data-weather] .splash-heading {
+  display: flex;
+  flex-flow: row-reverse wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 5px;
+}
+
+.splash[data-weather] .splash-heading .site-mark {
+  display: none;
+}
+
+.splash[data-weather] h1 {
+  margin: 0;
+  font-size: clamp(22px, 6.4vw, 42px);
+}
+
+.splash[data-weather] .splash-stats {
+  margin-top: 6px;
+}
+
+.splash[data-weather] .splash-note {
+  margin-top: 3px;
+}
+
+.splash[data-weather] .milestone-panel {
+  display: grid;
+  grid-template:
+    'distance badge' auto
+    'bar bar' auto
+    / minmax(0, 1fr) auto;
+  gap: 3px 4px;
+}
+
+.splash[data-weather] .milestone-progress {
+  display: contents;
+}
+
+.splash[data-weather] .milestone-distance {
+  grid-area: distance;
+}
+
+.splash[data-weather] .milestone-progress progress {
+  grid-area: bar;
+}
+
+.splash[data-weather] .milestone-badge {
+  grid-area: badge;
 }
 
 .splash-yard {
@@ -109,6 +170,28 @@ body.splash {
   }
   .splash .action {
     min-height: 44px;
+  }
+  .splash[data-weather] #splash-note {
+    display: none;
+  }
+}
+
+@media (max-height: 250px) {
+  .splash[data-weather] .splash-stats {
+    margin-top: 4px;
+  }
+  .splash[data-weather] .splash-stats dd {
+    margin-top: 1px;
+    font-size: clamp(17px, 4.5vw, 21px);
+  }
+  .splash[data-weather] .splash-note,
+  .splash[data-weather] .milestone-panel {
+    margin-top: 2px;
+    font-size: 10px;
+    line-height: 1.05;
+  }
+  .splash[data-weather] .milestone-badge {
+    padding: 2px 4px;
   }
 }
 

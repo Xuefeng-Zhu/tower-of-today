@@ -8,6 +8,8 @@ Starting December 9, 2026 UTC, the post also shows its daily weather. On Tuesday
 
 The surviving drop closest to the center of its bracket wears the gold crown. Earlier drops win ties. The crown moves when a builder beats that precision or when the leader falls and another block survives. The post names the current holder, and you can tap or hover over the crowned block in the tour to see their name.
 
+Each tower climbs through Treetops (10 m), Rooftops (25 m), Clouds (50 m), and Stratosphere (75 m). The post and crane show how far there is to the next milestone. Each milestone adds a new backdrop tint above its height. The first builder to cross it gets credit on their receipt and in the build log. A collapse leaves the highest reached badge in place.
+
 Select **Post to comments** on your receipt to share your score and streak without revealing the drop position or whose blocks fell. If Reddit declines permission or fails to post, the game copies the receipt or selects the text for manual copying. The speaker button remembers your preference in the browser, and the game respects reduced motion.
 
 ## Architecture
@@ -25,7 +27,7 @@ Keys are scoped to the subreddit installation.
 | Key | Value |
 | --- | --- |
 | `tower:{postId}:date` | The post’s immutable UTC date in `YYYY-MM-DD` format |
-| `tower:{postId}:blocks` | Surviving blocks, height, builder and failed-drop counts, current gold holder, and the recent build log |
+| `tower:{postId}:blocks` | Surviving blocks, height, builder and failed-drop counts, current gold holder, highest milestone reached, and the recent build log |
 | `played:{postId}:{userId}` | The builder’s ranked receipt, including the streak at the time of the drop |
 | `streak:{userId}` | The builder’s last played UTC date and consecutive-day count |
 | `shared:{postId}:{userId}` | A short-lived comment claim or a completed share |

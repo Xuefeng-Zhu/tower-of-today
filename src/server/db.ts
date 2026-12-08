@@ -11,6 +11,7 @@ import {
   type Result,
   type Today,
 } from '../shared/api.ts'
+import {crossedMilestone} from '../shared/milestones.ts'
 import {
   type Builder,
   dailyWeather,
@@ -60,7 +61,8 @@ export async function getPreview(
   if (userId) keys.push(playedKey(postId, userId))
   const [date, rawBlocks, rawResult] = await redis.mGet(keys)
   if (!date || !rawBlocks) return null
-  const {height, builders, tower, gold}: Community = JSON.parse(rawBlocks)
+  const {height, builders, tower, gold, highestMilestone}: Community =
+    JSON.parse(rawBlocks)
   const weather = dailyWeather(date)
   return {
     date,
@@ -72,6 +74,7 @@ export async function getPreview(
     crown: tower.slice(-5),
     ...(weather ? {weather} : {}),
     ...(weather && gold ? {gold} : {}),
+    ...(weather && highestMilestone ? {highestMilestone} : {}),
   }
 }
 
@@ -187,6 +190,10 @@ export async function submitDrop(
       )
       const height = towerHeight(tower)
       const gold = weather ? pickGold(tower) : undefined
+      const milestone = weather
+        ? crossedMilestone(before.height, height, before.highestMilestone)
+        : undefined
+      const highestMilestone = milestone ?? before.highestMilestone
       const count =
         previous && dayStart(previous.date) + DAY_MS === dayStart(date)
           ? previous.count + 1
@@ -201,12 +208,14 @@ export async function submitDrop(
         streak: count,
         ...(landingX === undefined ? {} : {landingX}),
         ...(quake ? {quake} : {}),
+        ...(milestone ? {milestone} : {}),
       }
       const entry = {
         owner: player.name,
         outcome: result.outcome,
         delta: result.delta,
         fallen: result.fallen.length,
+        ...(milestone ? {milestone} : {}),
       }
       const community: Community = {
         tower,
@@ -215,6 +224,7 @@ export async function submitDrop(
         dropped: before.dropped + Number(resolved.outcome !== 'placed'),
         history: [entry, ...before.history].slice(0, 4),
         ...(gold ? {gold} : {}),
+        ...(weather && highestMilestone ? {highestMilestone} : {}),
       }
 
       await txn.multi()

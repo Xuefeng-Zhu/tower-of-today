@@ -6,6 +6,7 @@ import {
   weatherLegend,
 } from '../shared/api.ts'
 import {getPreview} from './fetch.ts'
+import {showMilestoneProgress} from './milestones.ts'
 import {drawPreview} from './yard.ts'
 
 function element<T extends HTMLElement = HTMLElement>(selector: string): T {
@@ -21,6 +22,7 @@ const stats = element<HTMLDListElement>('#splash-stats')
 const shapes = element<HTMLElement>('#splash-shapes')
 const weather = element<HTMLElement>('#splash-weather')
 const gold = element<HTMLElement>('#splash-gold')
+const milestones = element<HTMLElement>('#splash-milestones')
 const note = element<HTMLElement>('#splash-note')
 const canvas = element<HTMLCanvasElement>('#splash-yard')
 const formatDate = new Intl.DateTimeFormat('en', {
@@ -31,12 +33,7 @@ const formatDate = new Intl.DateTimeFormat('en', {
 let preview: Preview | undefined
 
 function redraw() {
-  drawPreview(
-    canvas,
-    preview?.crown ?? [],
-    preview?.weather?.kind === 'ice',
-    preview?.gold?.id,
-  )
+  drawPreview(canvas, preview)
 }
 
 async function refresh() {
@@ -51,12 +48,25 @@ async function refresh() {
       preview.builders,
     )
     stats.hidden = false
-    shapes.textContent = dailyShapesLine(preview.date)
+    shapes.textContent = dailyShapesLine(
+      preview.date,
+      preview.weather ? 'Shapes' : undefined,
+    )
     shapes.hidden = !shapes.textContent
     weather.textContent = preview.weather ? weatherLegend(preview.weather) : ''
     weather.hidden = !weather.textContent
     gold.textContent = preview.gold ? `Gold: u/${preview.gold.name}` : ''
     gold.hidden = !gold.textContent
+    gold.title = gold.textContent
+    milestones.hidden = !preview.weather
+    if (preview.weather) {
+      showMilestoneProgress(
+        milestones,
+        preview.height,
+        preview.highestMilestone,
+      )
+      document.body.dataset.weather = preview.weather.kind
+    }
     label.textContent = preview.played
       ? 'See your result'
       : !preview.open || !preview.signedIn

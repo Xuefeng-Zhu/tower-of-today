@@ -1,4 +1,5 @@
-import type {Community, Result} from '../shared/api.ts'
+import type {Community, Preview, Result} from '../shared/api.ts'
+import {MILESTONES} from '../shared/milestones.ts'
 import {
   type Block,
   type LandingWindow,
@@ -75,6 +76,12 @@ const PLAYER_MATERIAL = [CORAL, '#ffd3ae', '#c86342']
 const ICE_MATERIAL = ['#aed7e7', '#ebfaff', '#688da8']
 const ICE_PLAYER_MATERIAL = ['#c8e7f7', '#f3fcff', '#739db7']
 const GOLD_MATERIAL = ['#f6c450', '#ffe59c', '#aa6a24']
+const MILESTONE_TINTS = {
+  100: '#22865a45',
+  250: '#4c72c267',
+  500: '#79add763',
+  750: '#3f2b849e',
+}
 export const IMPACT = 0.61
 export const TOUR_SCALE = 3.45
 const TOUR_TOP = 84
@@ -291,6 +298,21 @@ function background(
   for (let index = 0; index < 105; index += 1) {
     ctx.fillStyle = index % 4 === 0 ? '#e0ecf02e' : '#abc4d319'
     ctx.fillRect((index * 89.37) % width, (index * 43.13) % height, 1, 1)
+  }
+}
+
+function milestoneBackdrop(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  ground: number,
+  scale: number,
+  towerHeight: number,
+) {
+  for (const mark of MILESTONES) {
+    if (towerHeight < mark.height) break
+    ctx.fillStyle = MILESTONE_TINTS[mark.height]
+    ctx.fillRect(0, 0, width, clamp(ground - mark.height * scale, 0, height))
   }
 }
 
@@ -690,6 +712,10 @@ export function createYard(canvas: HTMLCanvasElement) {
       sy += (wideScale - sy) * pullback
     }
     const ground = crownY + measuredHeight * sy
+    if (weather && !practicing) {
+      const liveHeight = measuredHeight + (impact ? (result?.delta ?? 0) : 0)
+      milestoneBackdrop(ctx, width, height, ground, sy, liveHeight)
+    }
     const cargoScale = 1.78
     const cargoY = rail + 33 + (block?.height ?? 0) * cargoScale
     const cut =
@@ -914,12 +940,7 @@ export function createYard(canvas: HTMLCanvasElement) {
   }
 }
 
-export function drawPreview(
-  canvas: HTMLCanvasElement,
-  crown: readonly Block[],
-  frosty = false,
-  goldId?: string,
-) {
+export function drawPreview(canvas: HTMLCanvasElement, preview?: Preview) {
   const ctx = canvas.getContext('2d')
   const width = canvas.clientWidth
   const height = canvas.clientHeight
@@ -930,18 +951,23 @@ export function drawPreview(
   ctx.scale(pixelRatio, pixelRatio)
   background(ctx, width, height)
 
+  const crown = preview?.crown ?? []
   const center = width * 0.5
   const sx = Math.min(1.4, width / 222)
   const measuredHeight = crown.reduce((sum, block) => sum + block.height, 0)
   const sy = Math.min(2.65, (height - 52) / Math.max(16, measuredHeight))
   let bottom = height - 20
+  if (preview?.weather) {
+    const ground = bottom + (preview.height - measuredHeight) * sy
+    milestoneBackdrop(ctx, width, height, ground, sy, preview.height)
+  }
   ruler(ctx, 37, height - 17, bottom, sy, measuredHeight)
   if (crown[0]?.id === 'foundation-base')
     foundation(ctx, width, center, bottom, sx)
   for (const block of crown) {
     artwork(ctx, block, center + block.x * sx, bottom, sx, sy, {
-      frosty,
-      crowned: block.id === goldId,
+      frosty: preview?.weather?.kind === 'ice',
+      crowned: block.id === preview?.gold?.id,
     })
     bottom -= block.height * sy
   }

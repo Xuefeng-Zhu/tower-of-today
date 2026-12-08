@@ -695,6 +695,87 @@ test('a collapse crowns the best surviving block in the same transaction', async
   assert.deepEqual(preview.gold, result.today.community.gold)
 })
 
+function setMilestoneFixture(date: string) {
+  const tower: Block[] = [
+    ...generateFoundation(date),
+    ...Array.from(
+      {length: 6},
+      (_, i): Block => ({
+        shape: 'keystone',
+        width: 76,
+        height: 13,
+        tone: 0,
+        id: `t2_crew${i}`,
+        owner: `Crew${i}`,
+        x: i === 5 ? 35 : 0,
+      }),
+    ),
+  ]
+  setValues(initialTower(postId, date))
+  setValue(
+    `tower:${postId}:blocks`,
+    JSON.stringify({
+      tower,
+      height: 94,
+      builders: 6,
+      dropped: 0,
+      history: [],
+    } satisfies Community),
+  )
+  mock.timers.setTime(Date.parse(`${date}T10:00:00Z`))
+}
+
+test('a milestone is awarded once and survives a collapse below it', async () => {
+  setMilestoneFixture('2026-12-09')
+  const crossing = await drop(19)
+  assert.equal(crossing.status, 'submitted')
+  assert.equal(crossing.before.highestMilestone, undefined)
+  assert.equal(crossing.today.result.milestone, 100)
+  assert.equal(crossing.today.community.highestMilestone, 100)
+  assert.equal(crossing.today.community.height, 106)
+  assert.deepEqual(crossing.today.community.history[0], {
+    owner: 'Alice',
+    outcome: 'placed',
+    delta: 12,
+    fallen: 0,
+    milestone: 100,
+  })
+
+  const collapse = await drop(59, 'bob')
+  assert.equal(collapse.status, 'submitted')
+  assert.equal(collapse.today.result.outcome, 'toppled')
+  assert.equal(collapse.today.result.milestone, undefined)
+  assert.equal(collapse.today.community.height, 81)
+  assert.equal(collapse.today.community.highestMilestone, 100)
+  const preview: Preview = await (await request(Endpoint.Preview)).json()
+  assert.equal(preview.height, 81)
+  assert.equal(preview.highestMilestone, 100)
+  const reopened: Played = await (await request(Endpoint.Today)).json()
+  assert.equal(reopened.result.milestone, 100)
+  assert.deepEqual(
+    reopened.community.history[1],
+    crossing.today.community.history[0],
+  )
+  assert.equal((await drop(19)).status, 'already-played')
+})
+
+test('crossing 10 metres on December 8 creates no milestone or gold state', async () => {
+  setMilestoneFixture('2026-12-08')
+  const result = await drop(19)
+  assert.equal(result.status, 'submitted')
+  assert.ok(result.today.community.height >= 100)
+  assert.deepEqual(
+    result.today.community.tower,
+    resolveDrop(result.before.tower, result.block, 19).tower,
+  )
+  assert.equal(result.today.community.gold, undefined)
+  assert.equal(result.today.community.highestMilestone, undefined)
+  assert.equal(result.today.community.history[0]?.milestone, undefined)
+  assert.equal(result.today.result.milestone, undefined)
+  const preview: Preview = await (await request(Endpoint.Preview)).json()
+  assert.equal(preview.highestMilestone, undefined)
+})
+
 test('share offers copy if Reddit denies consent or returns the app as author', async t => {
   t.mock.method(console, 'error', () => {})
   await drop(0)

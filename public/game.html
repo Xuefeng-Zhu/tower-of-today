@@ -54,7 +54,6 @@
               <span>Wind</span><span id="wind-arrow">→</span>
               <span class="wind-bars"><i></i><i></i><i></i></span>
             </p>
-            <p class="weather" id="weather" hidden></p>
           </div>
           <button class="field-button" id="tour-open" type="button" hidden>
             Tour tower <span aria-hidden="true">↕</span>
@@ -135,6 +134,15 @@
           </div>
         </div>
 
+        <p class="weather" id="weather" hidden></p>
+        <div class="milestone-panel" id="milestones" hidden>
+          <div class="milestone-progress">
+            <span class="milestone-distance"></span>
+            <progress></progress>
+          </div>
+          <span class="milestone-badge" hidden></span>
+        </div>
+
         <section
           class="practice-result"
           id="practice-result"
@@ -159,7 +167,7 @@
               <h2
                 id="outcome"
                 tabindex="-1"
-                aria-describedby="result-label precision receipt-shapes receipt-weather receipt-gold"
+                aria-describedby="result-label precision receipt-shapes receipt-weather receipt-gold receipt-milestone"
               >
                 Drop result
               </h2>
@@ -172,6 +180,7 @@
           <p class="receipt-gold" id="receipt-gold" hidden>
             You took the gold block!
           </p>
+          <p class="receipt-milestone" id="receipt-milestone" hidden></p>
           <div class="fallen-row" id="fallen-row" hidden>
             <p class="fallen" id="fallen"></p>
             <button

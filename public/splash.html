@@ -11,12 +11,14 @@
   <body class="splash">
     <main class="splash-card">
       <div class="splash-copy">
-        <div class="edition">
-          <i class="site-mark" aria-hidden="true"></i>
-          <time id="splash-date"></time>
-          <span id="splash-edition">One block a day</span>
+        <div class="splash-heading">
+          <div class="edition">
+            <i class="site-mark" aria-hidden="true"></i>
+            <time id="splash-date"></time>
+            <span id="splash-edition">One block a day</span>
+          </div>
+          <h1>Daily Tower<span aria-hidden="true">.</span></h1>
         </div>
-        <h1>Daily Tower<span aria-hidden="true">.</span></h1>
         <dl class="splash-stats" id="splash-stats" hidden>
           <div>
             <dt>Tower height</dt>
@@ -30,6 +32,13 @@
         <p class="splash-note splash-shapes" id="splash-shapes" hidden></p>
         <p class="splash-note splash-shapes" id="splash-weather" hidden></p>
         <p class="splash-note splash-gold" id="splash-gold" hidden></p>
+        <div class="milestone-panel" id="splash-milestones" hidden>
+          <div class="milestone-progress">
+            <span class="milestone-distance"></span>
+            <progress></progress>
+          </div>
+          <span class="milestone-badge" hidden></span>
+        </div>
         <p class="splash-note" id="splash-note" role="status">
           Opening the yard…
         </p>

@@ -10,6 +10,7 @@ import {
   weatherLabel,
   weatherLegend,
 } from '../shared/api.ts'
+import {milestoneName} from '../shared/milestones.ts'
 import {
   craneX,
   type DropPrecision,
@@ -18,6 +19,7 @@ import {
   windOffset,
 } from '../shared/tower.ts'
 import {getNextTower, getToday, postReceipt, submitResult} from './fetch.ts'
+import {showMilestoneProgress} from './milestones.ts'
 import {practiceBase, practiceDrop, practiceSwing} from './practice.ts'
 import {createSound} from './sound.ts'
 import {
@@ -41,6 +43,7 @@ const action = $<HTMLButtonElement>('action')
 const warmUpButton = $<HTMLButtonElement>('warm-up')
 const aim = $('aim')
 const weatherHud = $('weather')
+const milestones = $('milestones')
 const tourScroll = $('tour-scroll')
 const tourGold = $<HTMLButtonElement>('tour-gold')
 const soundButton = $('sound')
@@ -234,6 +237,7 @@ function setPhase(next: Phase) {
   $('wind').hidden = !usingCrane || !!today?.weather
   weatherHud.hidden = !usingCrane || !today?.weather
   weatherHud.textContent = today?.weather ? weatherLegend(today.weather) : ''
+  milestones.hidden = unavailable || practicing || !today?.weather
   $('tour-open').hidden = !canTour
   $('early-site').hidden =
     practicing ||
@@ -343,6 +347,14 @@ function updateHud(community = today?.community) {
     `Tower height ${meters(community.height)}. ${community.builders} builders.`,
   )
   if (today.status === 'build') showPiece(today.block)
+  if (today.weather) {
+    game.dataset.weather = today.weather.kind
+    showMilestoneProgress(
+      milestones,
+      community.height,
+      community.highestMilestone,
+    )
+  }
 
   const latest = $('latest')
   const entry = community.history[0]
@@ -397,10 +409,18 @@ function prepareTour() {
     const row = document.createElement('li')
     const name = document.createElement('strong')
     const detail = document.createElement('span')
-    name.textContent = `@${entry.owner}`
-    detail.textContent = activityText(entry)
+    const milestone = milestoneName(entry.milestone)
+    name.textContent = milestone ? `u/${entry.owner}` : `@${entry.owner}`
+    detail.textContent = milestone
+      ? `lifted the tower into the ${milestone}`
+      : activityText(entry)
     row.dataset.outcome = entry.outcome
-    row.append(name, detail)
+    row.append(name)
+    if (milestone) {
+      row.dataset.milestone = ''
+      row.append(' ')
+    }
+    row.append(detail)
     return row
   })
   $('history-list').replaceChildren(...entries)
@@ -445,6 +465,12 @@ function showResult(moveFocus = true) {
   weather.textContent = today.weather ? weatherLabel(today.weather) : ''
   weather.hidden = !weather.textContent
   $('receipt-gold').hidden = !holdsGold(today)
+  const milestone = milestoneName(result.milestone)
+  const milestoneReceipt = $('receipt-milestone')
+  milestoneReceipt.textContent = milestone
+    ? `You lifted the tower into the ${milestone}!`
+    : ''
+  milestoneReceipt.hidden = !milestone
   $('score').textContent = score
   $('score').setAttribute('aria-label', `Height change: ${score}`)
   const fallen = result.fallen.map(row => `@${row.owner}`)
@@ -715,6 +741,8 @@ async function share(event: MouseEvent) {
     if (latest?.status === 'played') {
       today = latest
       $('receipt-gold').hidden = !holdsGold(latest)
+      updateHud()
+      scheduleFrame()
     }
     shareInput.value = resultShareText(
       today.date,

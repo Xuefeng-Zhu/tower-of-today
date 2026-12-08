@@ -1,3 +1,4 @@
+import type {MilestoneHeight} from './milestones.ts'
 import type {
   Block,
   Builder,
@@ -26,6 +27,7 @@ export type Activity = {
   outcome: Outcome
   delta: number
   fallen: number
+  milestone?: MilestoneHeight
 }
 export type Community = {
   tower: readonly Block[]
@@ -34,6 +36,7 @@ export type Community = {
   dropped: number
   history: Activity[]
   gold?: Builder
+  highestMilestone?: MilestoneHeight
 }
 
 export type Result = {
@@ -46,9 +49,13 @@ export type Result = {
   precision?: DropPrecision
   landingX?: number
   quake?: true
+  milestone?: MilestoneHeight
 }
 
-export type Preview = Pick<Community, 'height' | 'builders' | 'gold'> & {
+export type Preview = Pick<
+  Community,
+  'height' | 'builders' | 'gold' | 'highestMilestone'
+> & {
   date: string
   open: boolean
   signedIn: boolean
@@ -85,10 +92,10 @@ export type DropResponse =
 export type NextTower = {url: string | null}
 export type ShareResponse = {status: 'posted' | 'copy'}
 
-export function dailyShapesLine(date: string): string {
+export function dailyShapesLine(date: string, label = 'Daily shapes'): string {
   const shapes = dailyShapeSet(date)
   return shapes
-    ? `Daily shapes · ${shapes.map(id => SHAPES[id].name).join(' · ')}`
+    ? `${label} · ${shapes.map(id => SHAPES[id].name).join(' · ')}`
     : ''
 }
 
@@ -109,7 +116,7 @@ export function weatherLegend(weather: Weather): string {
   const label = weatherLabel(weather)
   switch (weather.kind) {
     case 'wind':
-      return `${label} · Lead against the drift`
+      return `${label} · Aim upwind`
     case 'ice':
       return `${label} · Slippery landings`
     case 'quake':
