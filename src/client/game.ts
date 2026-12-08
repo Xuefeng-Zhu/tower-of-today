@@ -6,13 +6,11 @@ import {
   type CraneEvent,
   type CraneUpdate,
   type CraneView,
-  dailyShapesLine,
   dayStart,
   type Played,
   type Result,
   resultShareText,
   type Today,
-  weatherLabel,
   weatherLegend,
 } from '../shared/api.ts'
 import {milestoneName} from '../shared/milestones.ts'
@@ -478,7 +476,7 @@ function updateCountdown() {
   clearTimeout(countdownTimer)
   if (phase !== 'result' || practice || !today) return
   const remaining = Math.max(0, Math.ceil((today.closesAt - Date.now()) / 1000))
-  countdown.hidden = !remaining
+  countdown.hidden = $('next-label').hidden = !remaining
   nextButton.hidden = Boolean(remaining)
   if (!remaining) return
   const hours = Math.floor(remaining / 3600)
@@ -540,7 +538,17 @@ function setPhase(next: Phase) {
     $('site-status').textContent =
       next === 'loading' ? 'Opening today’s tower…' : 'The yard couldn’t open'
   action.hidden = next === 'loading'
-  warmUpButton.hidden = !(practicing || canTour || next === 'play')
+  warmUpButton.hidden = !(
+    canTour ||
+    (practicing && (next === 'start' || practiceResult))
+  )
+  $('fallen-more').hidden = !(
+    result &&
+    today?.status === 'played' &&
+    today.result.fallen.length
+  )
+  $('secondary-actions').hidden = !canTour && warmUpButton.hidden
+  soundButton.hidden = next === 'play' || next === 'wait' || next === 'drop'
   $('manifest').hidden = !usingCrane
   const usingRun =
     usingCrane && !practicing && today?.status === 'build' && !!today.run
@@ -550,21 +558,17 @@ function setPhase(next: Phase) {
   $('practice-result').hidden = !practiceResult
   $('history').hidden = !touring
   $('hud-side').hidden = !usingCrane
-  $('hud-height').hidden = practicing
+  $('hud-height').hidden = practicing || result
   $('practice-badge').hidden = !practicing
   $('crew-count').hidden = practicing
   $('wind').hidden = !usingCrane || !!today?.weather
   weatherHud.hidden = !usingCrane || !today?.weather
   weatherHud.textContent = today?.weather ? weatherLegend(today.weather) : ''
-  milestones.hidden =
-    unavailable ||
-    practicing ||
-    !today?.weather ||
-    (result && !!today.leaderboard)
+  milestones.hidden = unavailable || practicing || !today?.weather || result
   $('tour-open').hidden = !canTour
   $('early-site').hidden =
     practicing ||
-    !(usingCrane || next === 'observe') ||
+    (next !== 'start' && next !== 'observe') ||
     !today?.closesAt ||
     today.closesAt <= Date.now() ||
     today.community.builders > 2
@@ -587,8 +591,7 @@ function setPhase(next: Phase) {
         ? 'Practice yard'
         : 'Tower construction site',
   )
-  $('height-label').textContent =
-    result || touring ? 'Today’s tower' : 'Shared tower'
+  $('height-label').textContent = touring ? 'Today’s tower' : 'Shared tower'
 
   if (next === 'observe') {
     setAction(
@@ -749,6 +752,7 @@ function resultText(result: Result): [string, string] {
 function prepareTour() {
   if (!today) return
   const {community, player} = today
+  showLeaderboard($('tour-leaderboard'), today.leaderboard)
   const gold = community.gold
   tourGold.setAttribute(
     'aria-label',
@@ -800,10 +804,21 @@ function holdsGold(played: Played) {
   return played.community.gold?.id === played.player.id
 }
 
+function updateReceiptStats(played: Played) {
+  const rank = played.leaderboard?.rank
+  $('result-run-stat').hidden = !played.run
+  $('result-blocks').textContent = String(played.run?.landed ?? '')
+  $('result-rank-stat').hidden = rank == null
+  $('result-rank').textContent = rank == null ? '' : `#${rank}`
+  $('result-streak').textContent = days(played.result.streak)
+  $('result-height').textContent = meters(played.community.height)
+  $('receipt-gold').hidden = !holdsGold(played)
+}
+
 function showResult(moveFocus = true) {
   if (today?.status !== 'played') return
   stopWatchingCrane()
-  const {result, community, run} = today
+  const {result, run} = today
   posted = today.shared
   if (!moveFocus) focus = 0
   const [title, score] = resultText(result)
@@ -811,18 +826,16 @@ function showResult(moveFocus = true) {
   const precision = result.precision
   game.dataset.grade = precision?.grade ?? ''
   $('outcome').textContent = run
-    ? `You stacked ${run.landed} in a row`
-    : (precision?.grade ?? title)
-  $('result-label').textContent =
-    run || precision?.grade === 'MISS' ? title : 'Your daily drop'
-  showOffset($('precision'), run ? undefined : precision)
-  const shapes = $('receipt-shapes')
-  shapes.textContent = dailyShapesLine(today.date)
-  shapes.hidden = !shapes.textContent
-  const weather = $('receipt-weather')
-  weather.textContent = today.weather ? weatherLabel(today.weather) : ''
-  weather.hidden = !weather.textContent
-  $('receipt-gold').hidden = !holdsGold(today)
+    ? 'Run complete'
+    : precision && precision.grade !== 'MISS'
+      ? precision.grade
+      : title
+  $('result-ending').hidden = !run
+  $('result-ending').textContent = run ? title : ''
+  showOffset(
+    $('precision'),
+    run || precision?.grade === 'MISS' ? undefined : precision,
+  )
   const reached = run
     ? run.milestones.map(milestoneName).filter(name => name !== undefined)
     : []
@@ -830,22 +843,24 @@ function showResult(moveFocus = true) {
     ? nameList.format(reached)
     : milestoneName(result.milestone)
   const milestoneReceipt = $('receipt-milestone')
-  milestoneReceipt.textContent = milestone
-    ? `You lifted the tower into the ${milestone}!`
-    : ''
+  milestoneReceipt.textContent = milestone ? `Reached ${milestone}` : ''
   milestoneReceipt.hidden = !milestone
-  $('score').hidden = !!run
+  $('score').hidden = !!run || result.delta === 0
   $('score').textContent = score
   $('score').setAttribute('aria-label', `Height change: ${score}`)
-  const fallen = result.fallen.map(row => `@${row.owner}`)
-  const hasRoster = fallen.length > 3
-  $('fallen-row').hidden = !fallen.length
-  $('fallen').textContent = nameList.format(
-    hasRoster ? fallen.slice(0, 2) : fallen,
+  const fallen = result.fallen.map(row =>
+    row.owner ? `@${row.owner}` : 'Unknown builder',
   )
-  $('fallen-more').hidden = !hasRoster
-  if (hasRoster) {
-    $('fallen-more').textContent = `See all ${fallen.length}`
+  if (fallen.length) {
+    const seeFallen = $('fallen-more')
+    seeFallen.textContent =
+      fallen.length === 1 ? 'See fallen block' : `See all ${fallen.length}`
+    seeFallen.setAttribute(
+      'aria-label',
+      fallen.length === 1
+        ? 'See fallen block'
+        : `See all ${fallen.length} fallen blocks`,
+    )
     $('fallen-title').textContent = title
     $('fallen-owners').replaceChildren(
       ...fallen.map(owner => {
@@ -855,10 +870,7 @@ function showResult(moveFocus = true) {
       }),
     )
   }
-  $('result-builders').textContent =
-    community.builders + (community.builders === 1 ? ' builder' : ' builders')
-  $('result-streak').textContent = days(result.streak)
-  showLeaderboard($('receipt-leaderboard'), today.leaderboard)
+  updateReceiptStats(today)
   updateHud()
   setPhase('result')
   if (moveFocus) $('outcome').focus({preventScroll: true})
@@ -882,8 +894,7 @@ async function refreshRunReceipt() {
   )
     return
   today = latest
-  $('receipt-gold').hidden = !holdsGold(latest)
-  showLeaderboard($('receipt-leaderboard'), latest.leaderboard)
+  updateReceiptStats(latest)
   updateHud()
   scheduleFrame()
 }
@@ -1195,7 +1206,7 @@ async function share(event: MouseEvent) {
           if (game.dataset.phase === 'result') {
             setAction('Posted to comments', '✓', true)
             action.dataset.copied = ''
-            feedback('Your result is in the comments.')
+            $('announcement').textContent = 'Your result is in the comments.'
           }
           return
         }
@@ -1207,8 +1218,7 @@ async function share(event: MouseEvent) {
     const latest = today.weather ? await getToday().catch(() => null) : null
     if (latest?.status === 'played') {
       today = latest
-      $('receipt-gold').hidden = !holdsGold(latest)
-      showLeaderboard($('receipt-leaderboard'), latest.leaderboard)
+      updateReceiptStats(latest)
       updateHud()
       scheduleFrame()
     }

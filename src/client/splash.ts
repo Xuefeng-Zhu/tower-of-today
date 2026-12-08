@@ -3,6 +3,7 @@ import {
   dailyShapesLine,
   dayStart,
   type Preview,
+  utcDate,
   weatherLegend,
 } from '../shared/api.ts'
 import {getPreview} from './fetch.ts'
@@ -38,6 +39,13 @@ let preview: Preview | undefined
 let refreshTimer = 0
 let refreshing = false
 
+function showDate(postDate: string) {
+  date.dateTime = postDate
+  date.textContent = `${formatDate.format(dayStart(postDate))} UTC`
+}
+
+showDate(utcDate())
+
 function redraw() {
   drawPreview(canvas, preview)
 }
@@ -48,9 +56,7 @@ async function refresh() {
   clearTimeout(refreshTimer)
   try {
     preview = await getPreview()
-    date.dateTime = preview.date
-    date.textContent = `${formatDate.format(dayStart(preview.date))} UTC`
-    element<HTMLElement>('#splash-edition').hidden = true
+    showDate(preview.date)
     element<HTMLElement>('#splash-height').textContent =
       `${(preview.height / 10).toFixed(1)} m`
     element<HTMLElement>('#splash-builders').textContent = String(

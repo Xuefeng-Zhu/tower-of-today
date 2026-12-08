@@ -56,9 +56,6 @@
               <span class="wind-bars"><i></i><i></i><i></i></span>
             </p>
           </div>
-          <button class="field-button" id="tour-open" type="button" hidden>
-            Tour tower <span aria-hidden="true">↕</span>
-          </button>
           <div class="tour-controls" id="tour-controls" hidden>
             <button
               class="field-button"
@@ -179,57 +176,40 @@
         <section class="receipt" id="receipt" aria-labelledby="outcome" hidden>
           <div class="receipt-head">
             <div>
-              <p class="label" id="result-label">Your daily drop</p>
               <h2
                 id="outcome"
                 tabindex="-1"
-                aria-describedby="result-label precision receipt-shapes receipt-weather receipt-gold receipt-milestone"
+                aria-describedby="result-ending precision"
               >
                 Drop result
               </h2>
+              <p class="precision" id="result-ending" hidden></p>
               <p class="precision" id="precision" hidden></p>
             </div>
-            <p class="score" id="score"></p>
-          </div>
-          <p class="receipt-shapes" id="receipt-shapes" hidden></p>
-          <p class="receipt-shapes" id="receipt-weather" hidden></p>
-          <p class="receipt-gold" id="receipt-gold" hidden>
-            You took the gold block!
-          </p>
-          <p class="receipt-milestone" id="receipt-milestone" hidden></p>
-          <div class="fallen-row" id="fallen-row" hidden>
-            <p class="fallen" id="fallen"></p>
-            <button
-              class="fallen-more"
-              id="fallen-more"
-              type="button"
-              aria-haspopup="dialog"
-              aria-controls="fallen-dialog"
-              hidden
-            ></button>
+            <p class="score" id="score" hidden></p>
           </div>
           <dl class="receipt-stats">
-            <div>
-              <dt>Community</dt>
-              <dd id="result-builders"></dd>
+            <div id="result-run-stat" hidden>
+              <dt>Blocks in a row</dt>
+              <dd id="result-blocks"></dd>
+            </div>
+            <div id="result-rank-stat" hidden>
+              <dt>Rank</dt>
+              <dd id="result-rank"></dd>
             </div>
             <div>
-              <dt>Your streak</dt>
+              <dt>Streak</dt>
               <dd id="result-streak"></dd>
             </div>
-          </dl>
-          <section
-            class="leaderboard"
-            id="receipt-leaderboard"
-            aria-labelledby="receipt-runs"
-            hidden
-          >
-            <div class="leaderboard-head">
-              <h3 class="label" id="receipt-runs">Top runs today</h3>
-              <p class="your-rank" hidden></p>
+            <div>
+              <dt>Community height</dt>
+              <dd id="result-height"></dd>
             </div>
-            <ol></ol>
-          </section>
+          </dl>
+          <div class="receipt-achievements">
+            <p class="receipt-gold" id="receipt-gold" hidden>Gold block</p>
+            <p class="receipt-milestone" id="receipt-milestone" hidden></p>
+          </div>
         </section>
 
         <section
@@ -238,6 +218,18 @@
           aria-labelledby="history-heading"
           hidden
         >
+          <section
+            class="leaderboard"
+            id="tour-leaderboard"
+            aria-labelledby="tour-runs"
+            hidden
+          >
+            <div class="leaderboard-head">
+              <h3 class="label" id="tour-runs">Top runs today</h3>
+              <p class="your-rank" hidden></p>
+            </div>
+            <ol></ol>
+          </section>
           <h2 id="history-heading">Today’s build log</h2>
           <p class="empty-log" id="empty-log" hidden>
             The first drop will appear here.
@@ -245,18 +237,25 @@
           <ul class="history-list" id="history-list"></ul>
         </section>
 
-        <div class="actions">
-          <button class="action" id="action" type="button" hidden disabled>
-            <span id="action-text">Opening the site…</span>
-            <span
-              class="action-icon"
-              id="action-icon"
-              aria-hidden="true"
-            ></span>
+        <button class="action" id="action" type="button" hidden disabled>
+          <span id="action-text">Opening the site…</span>
+          <span class="action-icon" id="action-icon" aria-hidden="true"></span>
+        </button>
+        <div class="secondary-actions" id="secondary-actions" hidden>
+          <button class="text-action" id="tour-open" type="button" hidden>
+            Tour tower
           </button>
-          <button class="warm-up" id="warm-up" type="button" hidden>
+          <button class="text-action" id="warm-up" type="button" hidden>
             Warm-up
           </button>
+          <button
+            class="text-action"
+            id="fallen-more"
+            type="button"
+            aria-haspopup="dialog"
+            aria-controls="fallen-dialog"
+            hidden
+          ></button>
         </div>
         <textarea
           id="manual-share"
@@ -268,9 +267,9 @@
         ></textarea>
         <p id="feedback" class="feedback" role="status" hidden></p>
         <div class="next" id="next" hidden>
-          <span>Next tower <small>· Midnight UTC</small></span>
+          <span id="next-label">Next tower in</span>
           <time id="countdown">–</time>
-          <button type="button" id="next-tower" hidden>
+          <button class="text-action" type="button" id="next-tower" hidden>
             Open new tower <span aria-hidden="true">→</span>
           </button>
         </div>
@@ -283,7 +282,7 @@
         <header>
           <h2 id="fallen-title">Fallen blocks</h2>
           <form method="dialog">
-            <button class="fallen-more" type="submit">Close</button>
+            <button class="text-action" type="submit">Close</button>
           </form>
         </header>
         <ul id="fallen-owners"></ul>

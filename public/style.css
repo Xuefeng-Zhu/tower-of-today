@@ -642,25 +642,26 @@ h1 span {
   padding-left: 4px;
 }
 
-.actions {
+.secondary-actions {
   display: flex;
-  align-items: stretch;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  margin-top: 4px;
 }
 
-.warm-up {
-  flex-shrink: 0;
-  min-height: 47px;
-  padding: 0 11px;
-  border: 1px dashed #6b8179;
-  border-radius: 7px;
-  background: #e8ece2;
-  color: #28463e;
-  font-size: 13px;
-  font-weight: 800;
+.text-action {
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 780;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
-.warm-up:disabled {
+.text-action:disabled {
   opacity: 0.6;
 }
 
@@ -732,9 +733,6 @@ h1 span {
     transform: translateY(4px);
   }
 }
-.receipt-head {
-  min-height: 40px;
-}
 .receipt h2,
 .history h2 {
   margin: 0;
@@ -766,8 +764,7 @@ h1 span {
   color: #75410c;
 }
 
-.precision,
-.receipt-shapes {
+.precision {
   margin: 4px 0 0;
   color: var(--muted);
   font-size: 13px;
@@ -775,19 +772,29 @@ h1 span {
   line-height: 1.2;
 }
 
-.receipt-shapes {
-  font-size: 12px;
+.receipt-achievements {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+
+.receipt-achievements:has(p:not([hidden])) {
+  margin-bottom: 9px;
 }
 
 .receipt-gold,
 .receipt-milestone {
-  margin: 4px 0 0;
+  margin: 0;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: #f3dfb5;
   color: #75410c;
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 800;
 }
 
 .receipt-milestone {
+  background: #dce8d2;
   color: #235844;
 }
 
@@ -812,34 +819,6 @@ h1 span {
 [data-outcome='slipped'] .score {
   background: #e9e1d2;
   color: #445659;
-}
-
-.fallen-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 5px;
-}
-
-.fallen {
-  overflow-wrap: anywhere;
-  margin: 0;
-  color: #813820;
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1.4;
-}
-
-.fallen-more {
-  flex-shrink: 0;
-  min-height: 44px;
-  padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--paper-light);
-  font-size: 12px;
-  font-weight: 770;
 }
 
 .fallen-dialog {
@@ -891,32 +870,35 @@ h1 span {
 }
 
 .receipt-stats {
-  display: flex;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(56px, 1fr));
+  gap: 8px;
   margin: 9px 0;
-  padding: 7px 0;
+  padding: 8px 0;
   border-block: 1px solid var(--line);
 }
 
 .receipt-stats div {
   display: flex;
-  flex: 1;
-  align-items: baseline;
-  gap: 6px;
-}
-.receipt-stats div + div {
+  flex-direction: column-reverse;
   justify-content: flex-end;
+  gap: 3px;
 }
+
 .receipt-stats dt {
   color: var(--muted);
   font-size: 11px;
   font-weight: 670;
-  white-space: nowrap;
+  line-height: 1.1;
 }
+
 .receipt-stats dd {
   margin: 0;
-  font-size: 12px;
+  font-size: clamp(15px, 4.4vw, 21px);
   font-weight: 850;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  line-height: 1;
   white-space: nowrap;
 }
 
@@ -962,34 +944,16 @@ h1 span {
 
 .next {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  align-items: baseline;
   gap: 6px;
-  min-height: 23px;
-  margin-top: 7px;
-  color: var(--ink);
-  font-size: 12px;
-  font-weight: 750;
-}
-
-.next small {
   color: var(--muted);
   font-size: 11px;
-  font-weight: 640;
+  font-weight: 670;
 }
+
 .next time {
-  font: 800 13px / 1 var(--mono);
+  font: 750 12px / 1 var(--mono);
   font-variant-numeric: tabular-nums;
-}
-.next button {
-  min-height: 44px;
-  margin: -2px 0 -5px;
-  padding: 0;
-  border: 0;
-  background: none;
-  font-weight: 850;
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 
 .history {
@@ -1075,12 +1039,13 @@ h1 span {
   .action[data-copied]:hover {
     background: #e7efd6;
   }
-  .warm-up:not(:disabled):hover,
   [data-mode='practice'] .action:not(:disabled):hover {
     background: #d7e5d9;
   }
-  .sound:hover,
-  .fallen-more:hover {
+  .text-action:not(:disabled):hover {
+    color: var(--ink);
+  }
+  .sound:hover {
     background: #fff9ea;
   }
   .field-button:hover {
@@ -1092,19 +1057,12 @@ h1 span {
   .game[data-weather] .hud-height > strong {
     font-size: 24px;
   }
-  .game[data-weather] #tour-open {
-    padding-inline: 7px;
-    font-size: 12px;
-  }
   .masthead,
   .workbench {
     padding-inline: 12px;
   }
   .hud {
     inset-inline: 12px;
-  }
-  .receipt-stats div {
-    gap: 4px;
   }
 }
 
@@ -1165,22 +1123,8 @@ h1 span {
     font-size: 19px;
     padding-inline: 6px;
   }
-  .receipt-stats div {
-    display: grid;
-    gap: 2px;
-  }
-  .receipt-stats div + div {
-    text-align: right;
-  }
   .action {
     font-size: 14px;
-  }
-  .next {
-    font-size: 11px;
-  }
-  .next small {
-    font-size: 10px;
-    white-space: nowrap;
   }
 }
 

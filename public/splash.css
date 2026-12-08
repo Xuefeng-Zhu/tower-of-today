@@ -35,6 +35,13 @@ body.splash {
   line-height: 0.94;
 }
 
+.splash-description {
+  margin: 6px 0 0;
+  font-size: clamp(11px, 3.3vw, 15px);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
 .splash-stats {
   display: flex;
   flex-wrap: wrap;
@@ -201,7 +208,12 @@ body.splash {
   .splash .action {
     min-height: 44px;
   }
-  .splash[data-weather] #splash-note {
+  .splash-description {
+    margin-top: 4px;
+  }
+  .splash[data-weather] #splash-note,
+  #splash-shapes,
+  #splash-gold {
     display: none;
   }
 }
@@ -222,6 +234,12 @@ body.splash {
   }
   .splash[data-weather] .milestone-badge {
     padding: 2px 4px;
+  }
+}
+
+@media (max-height: 190px) {
+  .splash[data-weather] .milestone-panel {
+    display: none;
   }
 }
 
