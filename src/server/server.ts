@@ -5,6 +5,8 @@ import {
   type DropInput,
   Endpoint,
   type ErrorRsp,
+  type JoinPrompt,
+  type JoinResponse,
   type NextTower,
   resultShareText,
   type ShareResponse,
@@ -91,6 +93,39 @@ async function route(req: IncomingMessage, rsp: ServerResponse): Promise<void> {
       if (!postId) return fail(rsp, 404, 'Tower not found.')
       if (!userId) return fail(rsp, 401, 'Log in to post your result.')
       return writeJson<ShareResponse>(rsp, await shareReceipt(postId, userId))
+    }
+    case `GET ${Endpoint.Join}`:
+    case `POST ${Endpoint.Join}`: {
+      const {subredditId, subredditName, userId} = context
+      const key = subredditId && userId && `joined:${subredditId}:${userId}`
+      if (req.method === 'GET') {
+        const canJoin = key && subredditName && !(await redis.get(key))
+        return writeJson<JoinPrompt>(rsp, {
+          subreddit: canJoin ? subredditName : null,
+        })
+      }
+
+      if (!userId) return fail(rsp, 401, 'Log in to join the community.')
+      if (!key || !subredditName) return fail(rsp, 404, 'Community not found.')
+      if (!(await redis.get(key))) {
+        try {
+          await reddit.subscribeToCurrentSubreddit()
+        } catch (error) {
+          console.error('Daily Tower could not join the community', {
+            subredditId,
+            error,
+          })
+          return fail(rsp, 502, 'Couldn’t join the community. Try again.')
+        }
+        // Devvit keeps membership private, so remember joins confirmed by the app.
+        await redis.set(key, '1').catch(error => {
+          console.error('Daily Tower could not save the join confirmation', {
+            subredditId,
+            error,
+          })
+        })
+      }
+      return writeJson<JoinResponse>(rsp, {status: 'joined'})
     }
     case `GET ${Endpoint.Next}`: {
       const post = await getDailyPost(utcDate())

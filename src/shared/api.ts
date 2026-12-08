@@ -151,6 +151,8 @@ export type DropResponse =
 
 export type NextTower = {url: string | null}
 export type ShareResponse = {status: 'posted' | 'copy'}
+export type JoinPrompt = {subreddit: string | null}
+export type JoinResponse = {status: 'joined'}
 
 export function dailyShapesLine(date: string, label = 'Daily shapes'): string {
   const shapes = dailyShapeSet(date)
@@ -223,6 +225,7 @@ export const Endpoint = {
   Drop: '/api/drop',
   Crane: '/api/crane',
   Share: '/api/share',
+  Join: '/api/join',
   Next: '/api/next',
   OnAppInstall: '/internal/on/app/install',
   OnMenuNewPost: '/internal/on/menu/new-post',

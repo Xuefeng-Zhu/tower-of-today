@@ -74,6 +74,8 @@ let posts: TestPublication[] = []
 let comments: Parameters<typeof reddit.submitComment>[0][] = []
 let commentMode: 'user' | 'denied' | 'app' = 'user'
 let appCommentsDeleted = 0
+let subscriptionAttempts = 0
+let subscriptionDenied = false
 let broadcasts: {channel: string; event: CraneEvent}[] = []
 let realtimeFails = false
 
@@ -194,6 +196,11 @@ before(async () => {
     },
   )
 
+  mock.method(reddit, 'subscribeToCurrentSubreddit', async () => {
+    subscriptionAttempts += 1
+    if (subscriptionDenied) throw new Error('Consent denied')
+  })
+
   await new Promise<void>(resolve => {
     server.listen(0, '127.0.0.1', resolve)
   })
@@ -218,6 +225,8 @@ beforeEach(() => {
   comments = []
   commentMode = 'user'
   appCommentsDeleted = 0
+  subscriptionAttempts = 0
+  subscriptionDenied = false
   broadcasts = []
   realtimeFails = false
   setValues(initialTower(postId, date))
@@ -1309,6 +1318,53 @@ test('share offers copy if Reddit denies consent or returns the app as author', 
     assert.equal(response.status, 'copy')
   }
   assert.equal(appCommentsDeleted, 1)
+})
+
+test('guests get no join prompt and cannot subscribe', async () => {
+  const prompt = await request(Endpoint.Join, {user: 'guest'})
+  assert.equal(prompt.status, 200)
+  assert.deepEqual(await prompt.json(), {subreddit: null})
+  const join = await request(Endpoint.Join, {user: 'guest', method: 'POST'})
+  assert.equal(join.status, 401)
+  assert.equal(subscriptionAttempts, 0)
+})
+
+test('a successful join hides the prompt across posts for the same builder', async () => {
+  const prompt = await request(Endpoint.Join)
+  assert.equal(prompt.status, 200)
+  assert.deepEqual(await prompt.json(), {subreddit: 'theyard'})
+  assert.equal(subscriptionAttempts, 0)
+
+  const join = await request(Endpoint.Join, {method: 'POST'})
+  assert.equal(join.status, 200)
+  assert.deepEqual(await join.json(), {status: 'joined'})
+  assert.equal(subscriptionAttempts, 1)
+
+  const sameCommunity = await request(Endpoint.Join, {post: 'other'})
+  assert.deepEqual(await sameCommunity.json(), {subreddit: null})
+  const otherBuilder = await request(Endpoint.Join, {user: 'bob'})
+  assert.deepEqual(await otherBuilder.json(), {subreddit: 'theyard'})
+
+  const repeat = await request(Endpoint.Join, {method: 'POST', post: 'other'})
+  assert.equal(repeat.status, 200)
+  assert.deepEqual(await repeat.json(), {status: 'joined'})
+  assert.equal(subscriptionAttempts, 1)
+})
+
+test('a rejected subscription leaves the join prompt available for retry', async t => {
+  t.mock.method(console, 'error', () => {})
+  subscriptionDenied = true
+  const denied = await request(Endpoint.Join, {method: 'POST'})
+  assert.equal(denied.status, 502)
+  assert.equal(subscriptionAttempts, 1)
+  const prompt = await request(Endpoint.Join)
+  assert.deepEqual(await prompt.json(), {subreddit: 'theyard'})
+
+  subscriptionDenied = false
+  const retry = await request(Endpoint.Join, {method: 'POST'})
+  assert.equal(retry.status, 200)
+  assert.deepEqual(await retry.json(), {status: 'joined'})
+  assert.equal(subscriptionAttempts, 2)
 })
 
 test('wrong methods and unknown paths return 404', async () => {

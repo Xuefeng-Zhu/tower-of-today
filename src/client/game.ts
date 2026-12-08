@@ -7,6 +7,7 @@ import {
   type CraneUpdate,
   type CraneView,
   dayStart,
+  type JoinPrompt,
   type Played,
   type Result,
   resultShareText,
@@ -23,8 +24,10 @@ import {
   windOffset,
 } from '../shared/tower.ts'
 import {
+  getJoinPrompt,
   getNextTower,
   getToday,
+  joinCommunity,
   postReceipt,
   submitResult,
   syncCrane,
@@ -52,6 +55,7 @@ const game = $('game')
 const stage = $('stage')
 const action = $<HTMLButtonElement>('action')
 const warmUpButton = $<HTMLButtonElement>('warm-up')
+const joinButton = $<HTMLButtonElement>('join-community')
 const aim = $('aim')
 const turnStatus = $('turn-status')
 const turnHolder = $('turn-holder')
@@ -89,6 +93,7 @@ const {
   disconnectRealtime,
   navigateTo,
   showLoginPrompt,
+  showToast,
 } = platform
 
 type Practice = {
@@ -115,6 +120,8 @@ let ready = false
 let drop: ActiveDrop | null = null
 let tourOffset = 0
 let drag: {y: number; offset: number} | undefined
+let joinPrompt: JoinPrompt | null | undefined
+let joinState: 'idle' | 'joining' | 'joined' = 'idle'
 let shareBusy = false
 let copyOnly = false
 let posted = false
@@ -520,6 +527,30 @@ function positionTourGold() {
   }
 }
 
+function updateJoinButton() {
+  const subreddit = joinPrompt?.subreddit
+  joinButton.hidden = phase !== 'result' || !!practice || !subreddit
+  if (!subreddit) return
+  joinButton.disabled = joinState !== 'idle'
+  joinButton.textContent =
+    joinState === 'joined'
+      ? 'Joined ✓'
+      : joinState === 'joining'
+        ? 'Joining…'
+        : `Join r/${subreddit}`
+}
+
+async function loadJoinPrompt() {
+  if (!context?.userId || joinPrompt !== undefined) return
+  joinPrompt = null
+  try {
+    joinPrompt = await getJoinPrompt()
+    updateJoinButton()
+  } catch {
+    joinPrompt = undefined
+  }
+}
+
 function setPhase(next: Phase) {
   phase = next
   game.dataset.phase = next
@@ -641,6 +672,8 @@ function setPhase(next: Phase) {
     updateTourPosition()
   }
   updateCountdown()
+  updateJoinButton()
+  if (result) void loadJoinPrompt()
   updateTurnBanner()
   scheduleCraneSync()
   scheduleFrame()
@@ -1191,6 +1224,25 @@ function copyWithSelection(input: HTMLTextAreaElement) {
   }
 }
 
+async function joinFromResult(event: MouseEvent) {
+  const subreddit = joinPrompt?.subreddit
+  if (phase !== 'result' || practice || !subreddit || joinState !== 'idle')
+    return
+  joinState = 'joining'
+  updateJoinButton()
+  try {
+    if (!(await canRunAsUser(event))) return
+    const {status} = await joinCommunity()
+    joinState = status
+    $('announcement').textContent = `Joined r/${subreddit}.`
+  } catch {
+    showToast('Couldn’t join the community. Try again.')
+  } finally {
+    if (joinState === 'joining') joinState = 'idle'
+    updateJoinButton()
+  }
+}
+
 async function share(event: MouseEvent) {
   if (today?.status !== 'played' || shareBusy || posted) return
   shareBusy = true
@@ -1287,6 +1339,8 @@ warmUpButton.addEventListener('click', () => {
     action.focus({preventScroll: true})
   }
 })
+
+joinButton.addEventListener('click', event => void joinFromResult(event))
 
 action.addEventListener('click', event => {
   if (phase === 'start') {

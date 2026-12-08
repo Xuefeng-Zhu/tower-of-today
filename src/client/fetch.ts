@@ -4,6 +4,8 @@ import {
   type DropResponse,
   Endpoint,
   type ErrorRsp,
+  type JoinPrompt,
+  type JoinResponse,
   type NextTower,
   type Preview,
   type ShareResponse,
@@ -20,6 +22,9 @@ async function request<T>(endpoint: string, init?: RequestInit): Promise<T> {
 export const getPreview = () => request<Preview>(Endpoint.Preview)
 export const getToday = () => request<Today>(Endpoint.Today)
 export const getNextTower = () => request<NextTower>(Endpoint.Next)
+export const getJoinPrompt = () => request<JoinPrompt>(Endpoint.Join)
+export const joinCommunity = () =>
+  request<JoinResponse>(Endpoint.Join, {method: 'POST'})
 export const postReceipt = () =>
   request<ShareResponse>(Endpoint.Share, {method: 'POST'})
 export const syncCrane = (after: number, dropIndex?: number) => {
